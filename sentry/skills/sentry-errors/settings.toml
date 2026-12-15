@@ -1,0 +1,44 @@
+# This workflow's settings, in [sentry-errors] of a project's settings file (the format
+# is in mason's docs/packs.md §7). The organisation and project can't be
+# detected: they are set in the file. sentry-fixes and sentry-retrospective read them too.
+
+[sentry_org]
+type = 'str'
+required = true
+
+[sentry_project]
+type = 'str'
+required = true
+
+[sentry_url]
+type = 'str'
+required = true
+default = 'https://sentry.io'
+
+[environments]
+type = 'list'
+required = true
+default = ['production']
+
+[period_days]
+type = 'int'
+required = true
+default = 14
+
+# Paths whose stack frames are this project's code; the rest are libraries.
+[trace_path_prefixes]
+type = 'list'
+required = true
+default = []
+
+# Other repositories a fix may belong in, such as infrastructure configuration.
+[related_repos]
+type = 'list'
+required = true
+default = []
+
+# Where the triage is published (mason's docs/packs.md §7).
+[publish]
+type = 'targets'
+required = true
+default = ['issue']

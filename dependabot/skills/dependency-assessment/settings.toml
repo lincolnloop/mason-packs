@@ -1,0 +1,10 @@
+# This workflow's settings, in [dependency-assessment] of a project's settings file (the format
+# is in mason's docs/packs.md §7).
+
+# Where the assessment is published (mason's docs/packs.md §7). The workflows that
+# read it read mason's copy, so any target, or none, works for them.
+[publish]
+type = 'targets'
+required = true
+default = ['issue']
+

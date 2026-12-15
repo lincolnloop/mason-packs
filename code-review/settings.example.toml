@@ -1,0 +1,19 @@
+# The code-review pack's workflows' settings, for a developer's mason settings file for one
+# project (~/.config/mason/projects/<group>/<name>.toml; mason's mason.toml.example has the
+# rest). Copy the sections you need, and keep only the keys that differ: every key is
+# optional, detected from the repository or defaulted. `mason config <project> --toml` shows
+# what a project resolves to. tests/test_packs.py checks this file.
+
+[code-review]
+# The project's own conventions: documents in the repository, read as its rules (at the PR's
+# base). Detected from docs/conventions.md or CONVENTIONS.md.
+conventions = ['docs/conventions.md']
+# Knowledge skills installed in the project the review also loads, e.g. framework rules.
+knowledge = ['django-development']
+# Findings posted as inline comments on the diff: 'none' (one consolidated comment), 'suggestions'
+# (only findings with a suggested replacement, so they can be applied), or 'all'.
+inline = 'none'
+
+[code-review-retrospective]
+# How far back a retrospective looks when there is no earlier one to continue from.
+period_days = 30

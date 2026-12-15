@@ -1,0 +1,42 @@
+# mason's packs, one directory each, developed together as a uv workspace. Each is installed on
+# its own: `mason pack install 'git+https://github.com/lincolnloop/mason-packs#subdirectory=<pack>'`.
+# This root is only for development: it installs mason, at the version the packs are tested
+# with, and every pack beside it.
+
+[project]
+name = 'mason-packs'
+version = '0'
+requires-python = '>=3.12'
+dependencies = []
+
+[dependency-groups]
+dev = ['mason', 'mason-dependabot', 'mason-sentry', 'mason-code-review']
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ['dependabot', 'sentry', 'code-review']
+
+[tool.uv.sources]
+mason = { git = 'https://github.com/lincolnloop/mason', branch = 'main' }
+mason-dependabot = { workspace = true }
+mason-sentry = { workspace = true }
+mason-code-review = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = 'py312'
+
+[tool.ruff.format]
+quote-style = 'single'
+
+[tool.ruff.lint]
+select = ['E', 'F', 'I', 'UP', 'B', 'Q']
+ignore = ['E501']
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = 'single'
+
+[tool.ruff.lint.isort]
+known-first-party = ['artifacts', 'mason_dependabot', 'mason_sentry', 'mason_code_review']

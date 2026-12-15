@@ -1,0 +1,54 @@
+version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[manifest]
+members = [
+    "mason-code-review",
+    "mason-dependabot",
+    "mason-packs",
+    "mason-sentry",
+]
+
+[[package]]
+name = "mason"
+version = "0.9.0.dev0"
+source = { git = "https://github.com/lincolnloop/mason?branch=main#b7f97823e36a1eb3fad4f7f88b7d987993bd5848" }
+
+[[package]]
+name = "mason-code-review"
+version = "0.9.0"
+source = { editable = "code-review" }
+
+[[package]]
+name = "mason-dependabot"
+version = "0.9.0"
+source = { editable = "dependabot" }
+
+[[package]]
+name = "mason-packs"
+version = "0"
+source = { virtual = "." }
+
+[package.dev-dependencies]
+dev = [
+    { name = "mason" },
+    { name = "mason-code-review" },
+    { name = "mason-dependabot" },
+    { name = "mason-sentry" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mason", git = "https://github.com/lincolnloop/mason?branch=main" },
+    { name = "mason-code-review", editable = "code-review" },
+    { name = "mason-dependabot", editable = "dependabot" },
+    { name = "mason-sentry", editable = "sentry" },
+]
+
+[[package]]
+name = "mason-sentry"
+version = "0.9.0"
+source = { editable = "sentry" }

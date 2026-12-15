@@ -1,0 +1,20 @@
+# A mason pack: install it with `mason pack install` (README.md).
+
+[project]
+name = 'mason-sentry'
+version = '0.9.0'
+description = 'mason pack: Sentry errors: triage, fix and review the fixes'
+requires-python = '>=3.12'
+# A pack runs inside mason and imports only artifacts.api from it: mason is never a dependency,
+# or installing the pack would install a second mason.
+dependencies = []
+
+[project.entry-points.'mason.packs']
+sentry = 'mason_sentry:PACK'
+
+[build-system]
+requires = ['uv_build>=0.9.18,<0.10']
+build-backend = 'uv_build'
+
+[tool.uv.build-backend]
+module-name = 'mason_sentry'

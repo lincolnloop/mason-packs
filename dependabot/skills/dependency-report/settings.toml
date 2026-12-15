@@ -1,0 +1,36 @@
+# This workflow's settings, in [dependency-report] of a project's settings file (the format
+# is in mason's docs/packs.md §7).
+
+# The Discussions category the monthly report is published in.
+[category]
+type = 'str'
+required = true
+default = 'Dependency reports'
+
+# Where the report is published (mason's docs/packs.md §7): `discussion` is a post in
+# `category`.
+[publish]
+type = 'targets'
+required = true
+default = ['discussion']
+
+# Manifest globs for where each vulnerable package is. None set: Dependabot's guess.
+[production]
+type = 'list'
+required = true
+default = []
+
+[production_build]
+type = 'list'
+required = true
+default = []
+
+[development]
+type = 'list'
+required = true
+default = []
+
+[not_deployed]
+type = 'list'
+required = true
+default = []

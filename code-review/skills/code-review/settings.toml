@@ -1,0 +1,29 @@
+# This workflow's settings, in [code-review] of a project's settings file (the format
+# is in mason's docs/packs.md §7).
+
+# The project's own knowledge skills to load, e.g. framework rules.
+[knowledge]
+type = 'list'
+required = true
+default = []
+
+# The project's own conventions: documents in the repository, read as its rules.
+[conventions]
+type = 'list'
+required = true
+default = []
+detect = 'conventions'
+
+# Which findings are posted as inline comments. One consolidated review comment by default.
+[inline]
+type = 'str'
+required = true
+default = 'none'
+choices = ['none', 'suggestions', 'all']
+
+# Where the review is published (mason's docs/packs.md §7): `review` posts it on the
+# pull request, as a comment that neither approves nor blocks.
+[publish]
+type = 'targets'
+required = true
+default = ['review']

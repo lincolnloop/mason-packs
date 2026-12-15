@@ -1,0 +1,13 @@
+# This workflow's settings, in [code-review-retrospective] of a project's settings file (the format
+# is in mason's docs/packs.md §7).
+
+[period_days]
+type = 'int'
+required = true
+default = 30
+
+# Where the report is published (mason's docs/packs.md §7).
+[publish]
+type = 'targets'
+required = true
+default = ['issue']

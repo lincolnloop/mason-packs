@@ -1,0 +1,59 @@
+# mason-packs
+
+The packs for [mason](https://github.com/lincolnloop/mason): each adds workflows for one service,
+their skills and the code only they need. mason is the tool manager; these are the tools. Install
+only the packs for the services your projects use.
+
+| Pack | Workflows | What they do |
+|---|---|---|
+| `dependabot` | `dependency-assessment`, `dependency-upgrades`, `dependency-major-upgrades`, `dependency-report`, `dependency-retrospective` | classify Dependabot alerts, open the upgrade pull requests, report on them monthly, and learn from what happened to the upgrades |
+| `sentry` | `sentry-errors`, `sentry-fixes`, `sentry-retrospective` | triage unresolved Sentry errors, fix the ones a person approves, and check whether the fixes worked |
+| `code-review` | `code-review`, `code-review-retrospective` | review pull requests, and learn from what people did with the findings |
+
+Each pack's `method.md` gives the reasons for its workflows' checks, and its
+`settings.example.toml` every setting they take.
+
+## Installing
+
+Install mason first (its README). Then, for each pack, its code and its skills from the same tag:
+
+```sh
+mason pack install 'git+https://github.com/lincolnloop/mason-packs@<tag>#subdirectory=sentry'
+mason skills install https://github.com/lincolnloop/mason-packs/tree/<tag>/sentry
+mason doctor
+```
+
+`mason doctor` checks each pack works with the mason installed. A pack stays installed when mason
+is upgraded; `mason pack list` shows them, `mason pack remove <name>` removes one.
+
+## Layout
+
+```
+<pack>/pyproject.toml             the package, `mason-<pack>`, found by its `mason.packs` entry point
+<pack>/src/mason_<pack>/          its commands, schemas (with their pages) and code
+<pack>/skills/<workflow>/         its skills, with each workflow's settings.toml
+<pack>/method.md                  the reasons for its workflows' checks
+<pack>/settings.example.toml      its workflows' settings, every key set
+<pack>/tests/                     its tests
+tests/                            the checks every pack is held to
+pyproject.toml, uv.lock           the development workspace: mason and every pack
+```
+
+How to write a pack is mason's `docs/packs.md`.
+
+## Developing
+
+The root is a uv workspace with mason, at the version the packs are tested with, and every pack
+installed editable:
+
+```sh
+uv sync
+for pack in dependabot sentry code-review; do
+  uv run --locked python -m unittest discover -s $pack/tests -t $pack
+done
+uv run --locked python -m unittest discover -s tests -t .
+ruff check . && ruff format --check .
+```
+
+To work against a mason checkout instead, point `[tool.uv.sources] mason` at it
+(`{ path = '../mason', editable = true }`) without committing the change.
