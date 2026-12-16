@@ -13,9 +13,14 @@ only the packs for the services your projects use.
 Each pack's `method.md` gives the reasons for its workflows' checks, and its
 `settings.example.toml` every setting they take.
 
+The `dependabot` pack upgrades projects whose dependencies are locked with pip-compile
+requirements files or npm lockfiles; a project locked with uv, Poetry, Pipenv, Yarn or pnpm
+isn't upgraded, and `mason project add` names the lockfiles it won't read.
+
 ## Installing
 
-Install mason first (its README). Then, for each pack, its code and its skills from the same tag:
+Install mason first (its README). Then, for each pack, its code and its skills from the same tag.
+Until the first release is tagged, use `main`: leave out `@<tag>`, and use `tree/main`.
 
 ```sh
 mason pack install 'git+https://github.com/lincolnloop/mason-packs@<tag>#subdirectory=sentry'

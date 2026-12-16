@@ -13,7 +13,7 @@ members = [
 [[package]]
 name = "mason"
 version = "0.9.0.dev0"
-source = { git = "https://github.com/lincolnloop/mason?branch=main#b7f97823e36a1eb3fad4f7f88b7d987993bd5848" }
+source = { git = "https://github.com/lincolnloop/mason?branch=main#fe885686c470195ebff9ba8ad34e3afeac0c9dd2" }
 
 [[package]]
 name = "mason-code-review"
