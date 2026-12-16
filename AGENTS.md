@@ -15,7 +15,11 @@ file. mason's own `AGENTS.md` holds for everything here; what follows is what di
 - **A skill that changes bumps its `version`;** a skill that starts using a new mason command or
   field raises its `mason-requires` lower bound, and the pack's `requires` with it.
 - **A schema change bumps its version** and updates every skill that reads or writes it, and its
-  page in `src/mason_<pack>/schemas/`, whose JSON examples are run as tests.
+  page in `src/mason_<pack>/schemas/`, whose JSON examples are run as tests. **Results are never
+  migrated:** a report records what a run found, so a new format or content comes from running
+  the workflow again, and only when needed. A command given a result in a version it no longer
+  reads says to run the workflow again; it doesn't convert it. Expect the output to change:
+  simpler reports are welcome.
 - **Keep `method.md` and `settings.example.toml` current** with the skills: a retrospective's
   lessons arrive as pull requests to them (mason's `skill-changes`).
 - **Nothing project-specific, and nothing confidential:** examples use neutral names
