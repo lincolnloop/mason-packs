@@ -19,7 +19,7 @@ package = false
 members = ['dependabot', 'sentry', 'code-review']
 
 [tool.uv.sources]
-mason = { git = 'https://github.com/lincolnloop/mason', branch = 'main' }
+mason = { git = 'https://github.com/lincolnloop/mason', tag = 'v0.9.0' }
 mason-dependabot = { workspace = true }
 mason-sentry = { workspace = true }
 mason-code-review = { workspace = true }

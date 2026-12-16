@@ -19,8 +19,8 @@ isn't upgraded, and `mason project add` names the lockfiles it won't read.
 
 ## Installing
 
-Install mason first (its README). Then, for each pack, its code and its skills from the same tag.
-Until the first release is tagged, use `main`: leave out `@<tag>`, and use `tree/main`.
+Install mason first (its README). Then, for each pack, its code and its skills from the same tag
+as mason: mason-packs is tagged with each mason release it works with, starting with `v0.9.0`.
 
 ```sh
 mason pack install 'git+https://github.com/lincolnloop/mason-packs@<tag>#subdirectory=sentry'
