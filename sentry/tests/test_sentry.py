@@ -6,13 +6,14 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
-from artifacts import change, embed, finding, project, render
+from artifacts.api import validate
 from mason_sentry import render as sentry_render
 from mason_sentry import sentry, sentry_outcomes
 
-from . import MASON, ROOT
-from .fixtures import CHANGE, FINDING, RUN, make
+from . import MASON, ROOT, render_change
+from .fixtures import CHANGE, EMBEDDED, FINDING, RUN, embed, make
 
 BASE = 'https://sentry.example/api/0'
 ISSUE = {
@@ -227,40 +228,48 @@ class ClientTests(unittest.TestCase):
         self.assertEqual((merged['lifetime_events'], merged['lifetime_users']), (14386, 2100))
         self.assertEqual((merged['first_release'], merged['substatus']), ('e441f1f', 'ongoing'))
 
-    def test_a_missing_token_is_a_clear_error(self) -> None:
-        import os
+    def test_the_token_is_fetched_where_the_settings_say(self) -> None:
+        settings = {
+            'sentry_url': 'https://sentry.example',
+            'sentry_org': 'example-org',
+            'sentry_project': 'example-app',
+            'sentry_token': 'env:MASON_SENTRY_TEST_TOKEN',
+        }
+        with self.assertRaisesRegex(
+            sentry.SentryError,
+            r'\[sentry-errors\] sentry_token\): MASON_SENTRY_TEST_TOKEN is not set',
+        ):
+            sentry.client_from_config(settings)
+        with mock.patch.dict('os.environ', {'MASON_SENTRY_TEST_TOKEN': 'not-a-real-token'}):
+            self.assertEqual(sentry.token(settings), 'not-a-real-token')
+            client = sentry.client_from_config(settings)
+        self.assertEqual(client.base, 'https://sentry.example/api/0')
+        for broken in ('a-token-in-the-file', 'cmd:', 'env:not a name'):
+            with self.subTest(reference=broken), self.assertRaises(sentry.SentryError):
+                sentry.token({**settings, 'sentry_token': broken})
 
-        saved = os.environ.pop(sentry.TOKEN_VARIABLE, None)
-        try:
-            with self.assertRaisesRegex(sentry.SentryError, 'SENTRY_AUTH_TOKEN is not set'):
-                sentry._http_fetch('https://sentry.example/api/0/x')
-        finally:
-            if saved is not None:
-                os.environ[sentry.TOKEN_VARIABLE] = saved
+    def test_a_token_command_that_fails_says_so_without_its_output(self) -> None:
+        settings = {'sentry_token': 'cmd:false'}
+        with self.assertRaisesRegex(sentry.SentryError, '`false` failed with status 1'):
+            sentry.token(settings)
 
 
 class ArtifactTests(unittest.TestCase):
     def test_sentry_finding_and_change_validate(self) -> None:
-        self.assertEqual(finding.validate(SENTRY_FINDING), [])
-        self.assertEqual(change.validate(SENTRY_CHANGE), [])
+        self.assertEqual(validate(SENTRY_FINDING), [])
+        self.assertEqual(validate(SENTRY_CHANGE), [])
         no_refs = make(
             SENTRY_CHANGE, success_signal={**SENTRY_CHANGE['success_signal'], 'refs': []}
         )
         self.assertIn(
             '$.success_signal.refs: must name what to check when kind is sentry.errors_quiet',
-            change.validate(no_refs),
+            validate(no_refs),
         )
-
-    def test_sentry_needs_its_org_and_project_in_the_file(self) -> None:
-        errors = project.check(
-            {'sentry-errors': {'environments': ['production']}}, ('sentry-errors',)
-        )
-        self.assertIn('$.sentry-errors.sentry_org: is required', errors)
 
 
 class RenderTests(unittest.TestCase):
     def test_fix_pr_shows_the_errors_and_who_checks_the_signal(self) -> None:
-        body = render.change_body(SENTRY_CHANGE, [SENTRY_FINDING], RUN)
+        body = render_change(SENTRY_CHANGE, [SENTRY_FINDING], RUN)
         self.assertIn('| Cancelling an unknown order is a 500 | EXAMPLE-1A2 | 812 | 97 |', body)
         self.assertIn('Events and users over the last 14 days.', body)
         self.assertIn('The Sentry retrospective checks this 14 days after merge', body)
@@ -273,7 +282,7 @@ class RenderTests(unittest.TestCase):
             title='Bad row',
             impact={'period_days': 14, 'events': 40},
         )
-        body = render.change_body(SENTRY_CHANGE, [SENTRY_FINDING], RUN, [other])
+        body = render_change(SENTRY_CHANGE, [SENTRY_FINDING], RUN, [other])
         self.assertIn('- **Bad row** (40 events, data fix)', body)
 
     def test_triage_issue(self) -> None:
@@ -297,15 +306,15 @@ class RenderTests(unittest.TestCase):
         self.assertLess(
             fixable.index('## Fixable, once approved'), fixable.index('## To archive or resolve')
         )
-        self.assertEqual(embed.extract(body), [])  # the findings are read from the store
+        self.assertNotIn(EMBEDDED, body)  # the findings are read from the store
 
 
 def raw_pr(number: int, state: str, merged: str | None) -> dict:
     body = '\n'.join(
         [
-            embed.embed(SENTRY_CHANGE),
-            embed.embed(SENTRY_FINDING),
-            embed.embed({**RUN, 'outcome': 'pr_opened'}),
+            embed(SENTRY_CHANGE),
+            embed(SENTRY_FINDING),
+            embed({**RUN, 'outcome': 'pr_opened'}),
         ]
     )
     return {
@@ -417,7 +426,7 @@ class OutcomeTests(unittest.TestCase):
         self.assertIn('| production | 41 |', body)
         self.assertIn('- #9 (open, 1 finding, opened 2026-11-05)', body)
         self.assertIn('| missing-guard | 2 | 1 | 1 | 0 | 1 | 0 |', body)
-        self.assertEqual(embed.extract(body), [])
+        self.assertNotIn(EMBEDDED, body)
 
     def test_a_fix_with_no_known_class_is_unclassified(self) -> None:
         old = raw_pr(40, 'MERGED', '2026-11-03T00:00:00Z')

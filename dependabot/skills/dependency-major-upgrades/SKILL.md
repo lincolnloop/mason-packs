@@ -1,9 +1,9 @@
 ---
 name: dependency-major-upgrades
 description: 'This skill should be used when asked to "run the major dependency upgrades", "make the major upgrade I approved", "upgrade <package> off its end-of-life line" or "ship the approved dependency upgrade" in a project, interactively or unattended (from a scheduler or another agent). It takes the most urgent major upgrade a person has approved (a major bump or a move off an end-of-life line, which dependency-assessment raises for critical and high alerts), checks it still holds, makes the upgrade with the code changes it needs, and keeps the change, with package and alert tables derived from the lockfiles, for mason to open as one pull request. It never makes an upgrade nobody approved, and never merges.'
-version: 1.1.0
+version: 1.2.0
 metadata:
-  mason-requires: '>=0.9,<0.10'
+  mason-requires: '>=0.10,<2'
   mason-task: 'Run the major dependency upgrades for this project'
   mason-schedule: 'daily 07:30'
   mason-kind: 'check'
@@ -119,9 +119,10 @@ the places in the project it touches (search the code for the APIs it names). Th
 work, and goes in the change's `blast_radius`.
 
 If the upgrade needs more than the finding describes (another package moved a major version
-with it, a data migration, a rewrite of a part of the project), stop: say what you found, and
-suggest an investigation instead (`mason run assessment --project <project> --finding <ref>`).
-End the run `nothing_to_do`.
+with it, a data migration, a rewrite of a part of the project), stop: say what you found and
+what the upgrade would take, for a person to decide how to go on. Unattended, also defer it to
+the inbox (`mason defer <RUN> --action 'Decide how to upgrade <package>' --reason '<what it
+needs beyond the finding>'`). End the run `nothing_to_do`.
 
 ## Step 4: Make the upgrade
 
@@ -220,5 +221,5 @@ worktree if one was made, and run `mason lock release $PROJECT dependency-major-
 - Force a package past a parent's declared range without confirmation.
 - Write package or alert tables by hand. They come from `deps-diff` and `alerts-closed`.
 - Silence a deprecation or pin a compatibility shim instead of adapting the code.
-- Widen the change beyond what the upgrade needs; suggest an investigation instead.
+- Widen the change beyond what the upgrade needs; stop and say what it would take instead.
 - Merge the PR, approve it, or enable auto-merge on it.

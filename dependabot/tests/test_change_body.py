@@ -1,11 +1,13 @@
 import unittest
 
-from artifacts import embed, posts, render, validate
+from artifacts.api import is_masons_post, validate
 from mason_dependabot import render as dependency_render
 
+from . import render_change
 from .fixtures import (
     CHANGE,
     DEPENDENCY,
+    EMBEDDED,
     FINDING,
     REVIEW,
     REVIEW_FINDING,
@@ -45,11 +47,11 @@ class ChangeBodyTests(unittest.TestCase):
             {'number': 30, 'package': 'django', 'severity': 'critical'},
         ]
         change = make(CHANGE, dependabot={'unassessed': unassessed})
-        body = render.change_body(change, [FINDING], RUN)
+        body = render_change(change, [FINDING], RUN)
         self.assertIn('## Awaiting assessment', body)
         self.assertIn('2 alerts opened after the assessment this PR was made from', body)
         self.assertLess(body.index('#30'), body.index('#31'))  # most severe first
-        self.assertNotIn('Awaiting assessment', render.change_body(CHANGE, [FINDING], RUN))
+        self.assertNotIn('Awaiting assessment', render_change(CHANGE, [FINDING], RUN))
 
     def test_dependency_tables_are_derived(self) -> None:
         change = make(
@@ -108,7 +110,7 @@ class ChangeBodyTests(unittest.TestCase):
                 },
             ),
         )
-        body = render.change_body(change, [FINDING], RUN)
+        body = render_change(change, [FINDING], RUN)
         self.assertIn('| `pillow` | 12.1.0 | 13.0.0 **(major)** | `requirements/base.txt` |', body)
         self.assertIn('| `certifi` *(transitive, via requests)* | 2025.1.31 | 2026.10.18 |', body)
         self.assertIn('| `qs` *(nested copy: url > qs)* | 6.16.0 | 6.17.1 |', body)
@@ -150,7 +152,7 @@ class ChangeBodyTests(unittest.TestCase):
             title='browserslist breaks the build',
             claim='The upgraded tree fails to build.',
         )
-        body = render.change_body(CHANGE, [FINDING], RUN, [vite, eol, broken])
+        body = render_change(CHANGE, [FINDING], RUN, [vite, eol, broken])
         section = body.split('## Not in this PR\n\n')[1].split('## Revert')[0]
         self.assertEqual(
             section,
@@ -161,7 +163,7 @@ class ChangeBodyTests(unittest.TestCase):
             '**Tracked in branch [`next-frontend`](https://github.com/o/r/tree/next-frontend)** (2 alerts):\n\n'
             '- **Vite 5 is EOL** (2 alerts, eol)\n\n\n',
         )
-        self.assertEqual(embed.extract(body), [])
+        self.assertNotIn(EMBEDDED, body)
 
 
 class StoppedCommentTests(unittest.TestCase):
@@ -181,8 +183,8 @@ class StoppedCommentTests(unittest.TestCase):
         self.assertIn('2 open alerts are not covered by this PR (1 critical, 1 medium)', comment)
         self.assertIn('<summary>The 2 alerts</summary>', comment)
         self.assertIn('| Critical | #12 | `django` |', comment)
-        self.assertEqual(embed.extract(comment), [])  # the record is kept with the run
-        self.assertTrue(posts.is_masons(comment))
+        self.assertNotIn(EMBEDDED, comment)  # the record is kept with the run
+        self.assertTrue(is_masons_post(comment))
         record = dependency_render.stopped_record(RUN, 40, missing)
         self.assertEqual(record['outcome'], 'stopped_pr_open')
         self.assertEqual((record['pr'], record['alerts_not_covered']), (40, [12, 9]))

@@ -1,12 +1,12 @@
 import unittest
 
-from artifacts import finding
+from artifacts.api import validate
 
 from .fixtures import DEPENDENCY, FINDING, make
 
 
 def errors_for(artifact: dict) -> list[str]:
-    return finding.validate(artifact)
+    return validate(artifact)
 
 
 class DependabotTermsTests(unittest.TestCase):

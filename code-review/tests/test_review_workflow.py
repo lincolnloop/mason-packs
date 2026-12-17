@@ -3,12 +3,13 @@
 import unittest
 from datetime import UTC, datetime
 
-from artifacts import api, embed, posts, render
+from artifacts import api
 from mason_code_review import render as review_render
 from mason_code_review import review_context, review_outcomes
 
 from .fixtures import (
     DIFF,
+    EMBEDDED,
     FINDING,
     REVIEW,
     REVIEW_FINDING,
@@ -16,6 +17,7 @@ from .fixtures import (
     RUN,
     SHA_A,
     SHA_C,
+    embed,
     make,
 )
 
@@ -25,14 +27,14 @@ RETRO_RUN = make(RUN, id='20261201-000000-code-review-retrospective')
 
 
 def posted(review: dict, at: str, state: str = 'COMMENTED', inline: str = 'none') -> dict:
-    """A review as GitHub returns it, posted with its reference to the store, and with what
-    `posts.attach` reads from there (tests/test_posts.py covers the reading)."""
-    body = render.review_comment(review, make(REVIEW_RUN, id=review['run']), inline)
+    """A review as GitHub returns it, posted with its reference to the store (mason's
+    docs/workflows.md §8.3), and with what mason's `attach_posts` reads from there."""
+    reference = f'<!-- mason:result code-review/pr-7-x run {review["run"]} -->'
     return {
         'author': {'login': 'bot'},
         'state': state,
         'submittedAt': at,
-        'body': f'{body}\n{posts.reference("code-review", "pr-7-x", review["run"])}\n',
+        'body': f'**Changes requested**\n{reference}\n',
         'artifacts': [{**review, 'inline': inline}, make(REVIEW_RUN, id=review['run'])],
     }
 
@@ -54,22 +56,6 @@ def pr(**fields: object) -> dict:
         'files': [{'path': 'app/views.py'}],
     }
     return {**base, **fields}
-
-
-class ReviewCommentTests(unittest.TestCase):
-    def test_comment_is_for_people(self) -> None:
-        comment = render.review_comment(REVIEW, REVIEW_RUN)
-        self.assertIn('**Changes requested** (1 important)', comment)
-        self.assertIn('Reviewed cccccccccc by run `20261111-093000-code-review`', comment)
-        self.assertEqual(embed.extract(comment), [])  # the review is read from the store
-
-    def test_payload_keeps_its_setting_for_the_store(self) -> None:
-        self.assertEqual(render.review_payload(REVIEW, REVIEW_RUN, 'new')['inline'], 'new')
-
-    def test_payload_is_a_comment_bound_to_the_head(self) -> None:
-        payload = render.review_payload(REVIEW, REVIEW_RUN, 'all')
-        self.assertEqual((payload['event'], payload['commit_id']), ('COMMENT', SHA_C))
-        self.assertEqual([c['line'] for c in payload['comments']], [12])
 
 
 class ContextTests(unittest.TestCase):
@@ -243,7 +229,7 @@ class OutcomeTests(unittest.TestCase):
             'author': {'login': 'bot'},
             'state': 'COMMENTED',
             'submittedAt': '2026-11-03T00:00:00Z',
-            'body': embed.embed(REVIEW),
+            'body': embed(REVIEW),
         }
         (review,) = self.build([pr(reviews=[old])])['reviews']
         self.assertIsNone(review['inline'])
@@ -301,7 +287,7 @@ class OutcomeTests(unittest.TestCase):
         self.assertIn('| none | 2 | 1 | 0 | 0 | 1 | 0 |', body)
         self.assertLess(body.index('| important |'), body.index('| nit |'))
         self.assertIn('### Proposed changes to the workflow', body)
-        self.assertEqual(embed.extract(body), [])  # the outcomes are kept in the store
+        self.assertNotIn(EMBEDDED, body)  # the outcomes are kept in the store
 
 
 if __name__ == '__main__':

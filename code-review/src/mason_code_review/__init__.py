@@ -18,7 +18,7 @@ from . import cli, review_outcomes
 
 PACK = Pack(
     name='code-review',
-    requires='>=0.9,<0.10',
+    requires='>=0.10,<2',
     skills=('code-review', 'code-review-retrospective'),
     schemas={review_outcomes.SCHEMA: review_outcomes.validate},
     schema_pages=Path(__file__).resolve().parent / 'schemas',

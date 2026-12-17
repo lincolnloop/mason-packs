@@ -11,28 +11,28 @@ one_of_hint = 'found no compiled requirements files or npm lockfiles'
 type = 'list'
 required = true
 default = []
-detect = 'pip_requirements'
+detect = 'dependabot.pip_requirements'
 
 [pip_sources]
 type = 'list'
 required = true
 default = []
-detect = 'pip_sources'
+detect = 'dependabot.pip_sources'
 
 [pip_compile]
 type = 'str'
-detect = 'pip_compile'
+detect = 'dependabot.pip_compile'
 required_with = 'pip_requirements'
 
 [npm_projects]
 type = 'list'
 required = true
 default = []
-detect = 'npm_projects'
+detect = 'dependabot.npm_projects'
 
 [npm_build]
 type = 'str'
-detect = 'npm_build'
+detect = 'dependabot.npm_build'
 
 # The project's test command, if not its AGENTS.md's.
 [verify]

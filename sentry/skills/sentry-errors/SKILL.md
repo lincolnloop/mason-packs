@@ -3,14 +3,13 @@ name: sentry-errors
 description: 'This skill should be used when asked to "triage Sentry for production", "run the Sentry triage", "run the Sentry pass", "look at the unresolved errors" or "what is Sentry reporting" in a project, interactively or unattended (from a scheduler or another agent). It reads one environment''s unresolved Sentry issues through the API (without personal data), groups them by root cause, checks each group''s releases and history, looks for groups that share a cause, and records every group as a finding, with a verdict: fixable, needs analysis, or not ours. It keeps the triage as mason''s copy and publishes it as an issue. It changes no code: sentry-fixes fixes the findings a person approves, one by one.'
 version: 2.2.0
 metadata:
-  mason-requires: '>=0.9,<0.11'
+  mason-requires: '>=0.10,<2'
   mason-task: 'Run the Sentry errors workflow for this project'
   mason-schedule: 'weekly mon 07:00'
   mason-kind: 'check'
   mason-produces: 'finding/2'
   mason-category: 'errors'
   mason-reads: 'sentry-investigation'
-  mason-env: 'SENTRY_AUTH_TOKEN'
 ---
 
 # Sentry errors
@@ -43,9 +42,11 @@ command here that saves a file does it with its own option.
 - **Interactive** by default; **unattended** when the request says so or
   `MASON_UNATTENDED=1` is set. Unattended, ask nothing: list what needed a person in the
   report.
-- **Sentry is read through `mason sentry-issues` and `mason sentry-event`,** which use
-  `SENTRY_AUTH_TOKEN` and strip personal data (users, IPs, request data, cookies, email
-  addresses) before you see anything. Read Sentry no other way in this skill.
+- **Sentry is read through `mason sentry-issues` and `mason sentry-event`,** which fetch the
+  Sentry token themselves, so you never see it, and strip personal data (users, IPs, request
+  data, cookies, email addresses) before you see anything. Read Sentry no other way in this
+  skill. If one says it can't fetch the token, stop: the developer fixes the setting, as
+  `mason doctor --project <project>` says.
 - **Never copy personal data into GitHub,** even if some got through: no names, emails, IPs,
   order or account numbers, or request bodies in findings or the triage. Describe the error,
   not the person.

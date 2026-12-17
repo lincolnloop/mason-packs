@@ -39,6 +39,10 @@ measure of how safe its fix is, as a version number is for an upgrade.
   Resolving is cheap, because Sentry reopens a regression. All of these are a person's.
 - **Personal data stays in Sentry.** The scripts strip it before the agent sees an event, and
   nothing from an event goes into GitHub beyond what explains the bug.
+- **The token stays out of the session.** The pack's commands fetch the Sentry token when they
+  call Sentry, from where `[sentry-errors] sentry_token` says it is kept, so the agent, reading
+  text others wrote, never holds it. A check before each run fetches it and asks Sentry, so a
+  lapsed token stops the run before it starts rather than partway through.
 - **One run, one PR, but not one open PR.** Fixes for different findings don't overlap, so they
   may be open together; a group already in an open PR or triage issue is never reported twice.
 - **Check an approved finding still holds before fixing it,** and stop when the fix needs more

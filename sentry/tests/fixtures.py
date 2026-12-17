@@ -1,6 +1,7 @@
 """Minimal valid artifacts. Tests copy one and break a single field."""
 
 import copy
+import json
 from typing import Any
 
 SHA_A = 'a' * 40
@@ -128,3 +129,18 @@ def make(base: dict[str, Any], **changes: Any) -> dict[str, Any]:
 def review_with(**finding_changes: Any) -> dict[str, Any]:
     """REVIEW with its single finding changed."""
     return make(REVIEW, findings=[make(REVIEW_FINDING, **finding_changes)])
+
+
+# How a post made before 0.7 carried an artifact, which mason still reads from one with no
+# reference to a stored result (mason's docs/workflows.md §8.3). Written here, not with mason's
+# code: it is data a pack's code is given.
+EMBEDDED = '<!-- automation:artifact'
+
+
+def embed(artifact: dict[str, Any]) -> str:
+    """A post's collapsed block holding `artifact`, as mason wrote one before 0.7."""
+    body = json.dumps(artifact, indent=2, ensure_ascii=False)
+    return '\n'.join([
+        f'{EMBEDDED} {artifact["schema"]} -->', '<details>', '<summary>artifact</summary>', '',
+        '```json', body, '```', '', '</details>', '<!-- /automation:artifact -->',
+    ])  # fmt: skip

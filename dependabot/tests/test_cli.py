@@ -6,10 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from artifacts.embed import embed as embed_text
-
 from . import MASON
-from .fixtures import CHANGE, FINDING, RUN
+from .fixtures import CHANGE, FINDING, RUN, embed
 
 
 def run(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -46,7 +44,7 @@ class CliTests(unittest.TestCase):
             }
             for n, name, severity in ((7, 'pillow', 'high'), (12, 'Django', 'moderate'))
         ]
-        pr_body = '\n'.join([embed_text(CHANGE), embed_text(FINDING)])
+        pr_body = '\n'.join([embed(CHANGE), embed(FINDING)])
         result = run(
             'render-stopped',
             str(self.write('run.json', RUN)),

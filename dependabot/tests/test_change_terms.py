@@ -1,8 +1,9 @@
 import unittest
 
-from artifacts import change
+from artifacts.api import validate
 
-from .fixtures import CHANGE, make
+from . import render_change
+from .fixtures import CHANGE, FINDING, RUN, make
 
 
 class PackTermsTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class PackTermsTests(unittest.TestCase):
                 },
             },
         )
-        self.assertEqual(change.validate(ok), [])
+        self.assertEqual(validate(ok), [])
 
     def test_a_malformed_dependabot_block(self) -> None:
         for value, message in (
@@ -38,29 +39,25 @@ class PackTermsTests(unittest.TestCase):
             ),
         ):  # fmt: skip
             with self.subTest(value=value):
-                errors = change.validate(make(CHANGE, dependabot=value))
+                errors = validate(make(CHANGE, dependabot=value))
                 self.assertTrue(any(e.startswith(message) for e in errors), errors)
 
     def test_signals(self) -> None:
         for kind in ('manual', 'dependabot.alerts_closed', 'sentry.errors_quiet'):
             signal = {**CHANGE['success_signal'], 'kind': kind}
             with self.subTest(kind=kind):
-                self.assertEqual(change.validate(make(CHANGE, success_signal=signal)), [])
+                self.assertEqual(validate(make(CHANGE, success_signal=signal)), [])
         for kind in ('alerts_closed', 'sentry_quiet', 'todos.gone'):
             signal = {**CHANGE['success_signal'], 'kind': kind}
             with self.subTest(kind=kind):
-                errors = change.validate(make(CHANGE, success_signal=signal))
+                errors = validate(make(CHANGE, success_signal=signal))
                 self.assertTrue(errors[0].startswith('$.success_signal.kind: must be one of'))
 
     def test_a_pack_renders_its_signal(self) -> None:
-        from artifacts import render
-
-        from .fixtures import FINDING, RUN
-
-        body = render.change_body(CHANGE, [FINDING], RUN)
+        body = render_change(CHANGE, [FINDING], RUN)
         self.assertIn('gh api repos/example/project/dependabot/alerts/$n', body)
         manual = {**CHANGE['success_signal'], 'kind': 'manual', 'refs': []}
-        body = render.change_body(make(CHANGE, success_signal=manual), [FINDING], RUN)
+        body = render_change(make(CHANGE, success_signal=manual), [FINDING], RUN)
         self.assertIn(
             'Check by hand 1 day after merge; nothing checks this automatically yet', body
         )

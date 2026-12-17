@@ -4,12 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from artifacts import embed, validate
+from artifacts.api import validate
 from mason_dependabot import assessment
 from mason_dependabot import render as dependency_render
 
 from . import MASON
-from .fixtures import FINDING, RUN, make
+from .fixtures import EMBEDDED, FINDING, RUN, make
 
 RUN_RECORD = make(RUN, id='20261119-090000-dependency-assessment')
 COMMIT = 'c' * 40
@@ -163,7 +163,7 @@ class RenderTests(unittest.TestCase):
         self.assertLess(body.index('## Major upgrades'), body.index('## Easy upgrades'))
         self.assertIn('| `pillow` (pip) | 1.0.0 | 2.0.0 | 2 | Critical | not tracked |', body)
         self.assertIn('Installed versions already fix #4', body)
-        self.assertEqual(embed.extract(body), [])  # the data is read from the store
+        self.assertNotIn(EMBEDDED, body)  # the data is read from the store
 
     def test_comment(self) -> None:
         before = build()

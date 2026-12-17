@@ -147,7 +147,7 @@ def build(
 ) -> dict[str, Any]:
     """The outcomes artifact, from what `collect` fetched. Pure: no network, no clock.
 
-    `stopped` is the records of the runs that stopped for an open PR, kept on this machine; runs
+    `stopped` is the records of the runs that stopped for an open PR, from the pack's store; runs
     from before 0.7 left theirs as a comment on the PR, which is read as well."""
     prs = [
         pr for pr in (_record(raw, until, policy) for raw in raw_prs) if api.in_period(pr, since)

@@ -185,12 +185,10 @@ def _render_stopped(args: argparse.Namespace) -> str:
         stopped = render.stopped_record(record, args.pr, missing)
         if errors := validate(stopped):
             raise Refused(f'the stopped run record is invalid: {errors[0]}')
-        # Kept with the run, where the retrospective reads it (`github.stopped_runs`).
-        (args.run.parent / github.STOPPED).write_text(
-            json.dumps(stopped, indent=2) + '\n', encoding='utf-8'
-        )
+        # Kept in the pack's store, where the retrospective reads it (`github.stopped_runs`).
+        github.keep_stopped(store, stopped)
         return render.stopped_comment(record, args.pr, missing)
-    except (ValueError, KeyError, api.CollectError) as exc:
+    except (ValueError, KeyError, api.CollectError, api.KVError) as exc:
         raise Refused(str(exc)) from exc
 
 
@@ -234,7 +232,7 @@ def _collect_outcomes(args: argparse.Namespace) -> str:
         stopped = github.stopped_runs(store)
         alerts = github.all_alerts(repo)
         reverted = github.reverts(args.project, config['repo']['main_branch'], since.isoformat())
-    except (api.CollectError, ValueError) as exc:
+    except (api.CollectError, api.KVError, ValueError) as exc:
         raise Refused(str(exc)) from exc
     packages = [
         github.package_health(ecosystem, name, count, github.fetch_json)

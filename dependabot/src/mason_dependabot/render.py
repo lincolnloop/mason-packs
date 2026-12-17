@@ -534,8 +534,8 @@ def _number(value: float | None) -> str:
 
 
 def stopped_record(run: dict[str, Any], pr: int, missing: list[dict[str, Any]]) -> dict[str, Any]:
-    """The record of a run that stopped for an open upgrade PR, which the run keeps beside its
-    run.json for the retrospective (`collect.stopped_runs`)."""
+    """The record of a run that stopped for an open upgrade PR, which the run keeps in the
+    pack's key/value store for the retrospective (`github.stopped_runs`)."""
     return {
         **published(run, 'stopped_pr_open'),
         'pr': pr,

@@ -7,18 +7,19 @@ and check that the fixes worked, with the code they need.
 - `sentry-fixes` fixes one approved finding per run;
 - `sentry-retrospective` checks whether each fix's errors stopped (`sentry-outcomes/2`).
 
-mason adds the pack's commands and schemas to its own (artifacts/packs.py).
+mason adds the pack's commands and schemas to its own (artifacts/packs.py), and runs its
+`checks` (a Sentry token, and Sentry answering) before a run of its workflows.
 """
 
 from pathlib import Path
 
 from artifacts.api import Pack
 
-from . import cli, investigation, sentry_outcomes, terms
+from . import checks, cli, investigation, sentry_outcomes, terms
 
 PACK = Pack(
     name='sentry',
-    requires='>=0.9,<0.11',
+    requires='>=0.10,<2',
     skills=('sentry-errors', 'sentry-investigation', 'sentry-fixes', 'sentry-retrospective'),
     schemas={
         sentry_outcomes.SCHEMA: sentry_outcomes.validate,
@@ -27,4 +28,5 @@ PACK = Pack(
     schema_pages=Path(__file__).resolve().parent / 'schemas',
     commands=cli.register,
     change_terms=terms.CHANGES,
+    checks=checks.checks,
 )

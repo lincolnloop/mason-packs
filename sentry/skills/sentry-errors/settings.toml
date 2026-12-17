@@ -10,6 +10,13 @@ required = true
 type = 'str'
 required = true
 
+# Where the Sentry token is kept, never the token: 'cmd:<a command that prints it>', such as
+# 'cmd:secret-tool lookup service sentry', or 'env:<VARIABLE>'. The pack's commands fetch it
+# when they call Sentry, so it is never in the agent's session.
+[sentry_token]
+type = 'secret'
+required = true
+
 [sentry_url]
 type = 'str'
 required = true

@@ -11,18 +11,19 @@ vulnerabilities, and the code they need.
 
 They work as a unit: the upgrades act on the assessment's findings, the report counts with the
 retrospective's rules, and the retrospective judges the upgrades. mason adds the pack's commands
-and schemas to its own (artifacts/packs.py).
+and schemas to its own (artifacts/packs.py), and its detectors to what a project's settings can
+leave out (`detect.py`).
 """
 
 from pathlib import Path
 
 from artifacts.api import Pack
 
-from . import assessment, cli, outcomes, render, report, terms
+from . import assessment, cli, detect, outcomes, render, report, terms
 
 PACK = Pack(
     name='dependabot',
-    requires='>=0.9,<0.10',
+    requires='>=0.10,<2',
     skills=(
         'dependency-assessment',
         'dependency-upgrades',
@@ -40,4 +41,5 @@ PACK = Pack(
     changes={assessment.SCHEMA: render.assessment_changes},
     finding_terms=terms.FINDINGS,
     change_terms=terms.CHANGES,
+    detect_terms=detect.DETECT,
 )

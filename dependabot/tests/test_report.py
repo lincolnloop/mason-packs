@@ -1,17 +1,16 @@
 import json
-import shutil
 import subprocess
 import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from artifacts import discussions, embed, paths, validate
+from artifacts.api import validate
 from mason_dependabot import render as dependency_render
 from mason_dependabot import report
 
-from . import MASON
-from .fixtures import RUN, make
+from . import MASON, settings_file
+from .fixtures import EMBEDDED, RUN, embed, make
 
 REPORT_RUN = make(RUN, id='20261201-090000-dependency-report')
 TARGETS = {'critical': 3, 'high': 7, 'medium': 30, 'low': 90}
@@ -300,7 +299,7 @@ class RenderTests(unittest.TestCase):
         )
         self.assertIn('Vite 5 goes with the new build.', body)
         self.assertIn('| `virtualenv` (pip) | High | 1 | 1 | 183 days | Not classified |', body)
-        self.assertEqual(embed.extract(body), [])  # the data is kept in the store
+        self.assertNotIn(EMBEDDED, body)  # the data is kept in the store
 
     def test_an_incomplete_month_says_so(self) -> None:
         body = dependency_render.dependency_report_body(build(12), REPORT_RUN)
@@ -308,80 +307,11 @@ class RenderTests(unittest.TestCase):
 
     def test_notes_cannot_carry_an_artifact(self) -> None:
         with self.assertRaises(ValueError):
-            dependency_render.dependency_report_body(build(), REPORT_RUN, embed.embed(REPORT_RUN))
+            dependency_render.dependency_report_body(build(), REPORT_RUN, embed(REPORT_RUN))
         with self.assertRaises(ValueError):
             dependency_render.dependency_report_body(
                 build(), REPORT_RUN, 'x' * (dependency_render.NOTES_LIMIT + 1)
             )
-
-
-class FakeGh:
-    """Answers `gh api graphql` by query, and records what was sent."""
-
-    def __init__(self, categories: list[str], found: list[dict], enabled: bool = True) -> None:
-        self.categories, self.found, self.enabled = categories, found, enabled
-        self.created: dict[str, str] | None = None
-
-    def __call__(self, *args: str) -> str:
-        fields = dict(arg.split('=', 1) for arg in args if '=' in arg)
-        query = fields['query']
-        if 'createDiscussion' in query:
-            self.created = fields
-            return json.dumps(
-                {'data': {'createDiscussion': {'discussion': {'url': 'https://x/d/9'}}}}
-            )
-        if 'search(' in query:
-            return json.dumps({'data': {'search': {'nodes': self.found}}})
-        nodes = [{'id': f'C{i}', 'name': name} for i, name in enumerate(self.categories)]
-        return json.dumps(
-            {
-                'data': {
-                    'repository': {
-                        'id': 'R1',
-                        'hasDiscussionsEnabled': self.enabled,
-                        'discussionCategories': {'nodes': nodes},
-                    }
-                }
-            }
-        )
-
-
-class DiscussionTests(unittest.TestCase):
-    def test_posts_into_the_named_category(self) -> None:
-        gh = FakeGh(['Notes', 'Dependency reports'], [])
-        url = discussions.post(gh, 'o/r', 'dependency reports', 'Dependency report: X', 'body')
-        self.assertEqual(url, 'https://x/d/9')
-        self.assertEqual(gh.created['category'], 'C1')
-        self.assertEqual(gh.created['repository'], 'R1')
-
-    def test_a_title_already_in_the_category_is_refused(self) -> None:
-        found = [{'title': 'T', 'url': 'https://x/d/1', 'category': {'name': 'Dependency reports'}}]
-        gh = FakeGh(['Dependency reports'], found)
-        with self.assertRaisesRegex(discussions.DiscussionError, 'https://x/d/1'):
-            discussions.post(gh, 'o/r', 'Dependency reports', 'T', 'body')
-        self.assertIsNone(gh.created)
-
-    def test_the_same_title_in_another_category_is_not_a_clash(self) -> None:
-        found = [{'title': 'T', 'url': 'https://x/d/1', 'category': {'name': 'Notes'}}, None]
-        gh = FakeGh(['Dependency reports'], found)
-        discussions.post(gh, 'o/r', 'Dependency reports', 'T', 'body')
-        self.assertIsNotNone(gh.created)
-
-    def test_a_missing_category_lists_the_ones_there_are(self) -> None:
-        with self.assertRaisesRegex(discussions.DiscussionError, 'it has: Notes'):
-            discussions.post(FakeGh(['Notes'], []), 'o/r', 'Dependency reports', 'T', 'b')
-
-    def test_discussions_turned_off(self) -> None:
-        with self.assertRaisesRegex(discussions.DiscussionError, 'turned off'):
-            discussions.post(FakeGh([], [], enabled=False), 'o/r', 'X', 'T', 'b')
-
-    def test_graphql_errors_and_bad_output(self) -> None:
-        with self.assertRaisesRegex(discussions.DiscussionError, 'refused'):
-            discussions.graphql(lambda *a: json.dumps({'errors': [{'message': 'nope'}]}), 'q')
-        with self.assertRaisesRegex(discussions.DiscussionError, 'JSON'):
-            discussions.graphql(lambda *a: 'not json', 'q')
-        with self.assertRaisesRegex(discussions.DiscussionError, 'owner/name'):
-            discussions.category(lambda *a: '{}', 'nobody', 'X')
 
 
 class CliTests(unittest.TestCase):
@@ -393,13 +323,13 @@ class CliTests(unittest.TestCase):
             ['git', 'remote', 'add', 'origin', 'git@github.com:example/project.git'],
         ):
             subprocess.run(command, cwd=self.tmp, check=True)
-        self.settings = paths.settings('example/project')
+        self.settings = settings_file('example/project')
         self.settings.parent.mkdir(parents=True, exist_ok=True)
         self.settings.write_text("version = 1\n\n[repo]\nmain_branch = 'main'\n", encoding='utf-8')
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
-        shutil.rmtree(paths.config_home() / 'projects', ignore_errors=True)
+        self.settings.unlink(missing_ok=True)
 
     def artifact(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

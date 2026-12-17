@@ -6,12 +6,26 @@ file. mason's own `AGENTS.md` holds for everything here; what follows is what di
 - **Each pack is installed alone,** from its directory. So no pack imports another, and a skill
   refers only to its own pack's skills and mason's (`skill-changes`): those are the ones
   installed beside it. `tests/test_packs.py` holds every pack to this.
-- **A pack imports from mason only `artifacts.api`** (mason's `docs/packs.md` §9). What else is
-  in mason may change in any release. Copy a small helper into the pack rather than reaching
-  for one of mason's.
+- **A pack imports from mason only `artifacts.api`** (mason's `docs/packs.md` §9), and so do its
+  tests. What else is in mason may change in any release. Copy a small helper into the pack
+  rather than reaching for one of mason's.
+- **A pack's tests cover the pack, and how mason works with it:** its own functions, and its
+  commands, schemas, settings and checks through the `mason` command. What mason hands a pack
+  (a run record, a manifest, a finding, a post made before 0.7) is written as a fixture, in its
+  documented format, not made with mason's code. mason's own code (how it renders a review,
+  reads posts, posts a discussion, migrates the store) is mason's to test, not a pack's.
+- **Each pack reaches its own service** (mason's `docs/packs.md` §9.3). Settings name where a
+  secret is kept (`cmd:` or `env:`), never the secret; the pack's code fetches it with
+  `api.secret` when it calls the service, so it is never in the agent's session, and declares
+  `Pack.checks` so a run doesn't start without it. A skill declares no `mason-env`. GitHub is
+  mason's: the packs use it through `gh` and `api.gh`.
+- **What a pack keeps for itself between runs** goes in its key/value store
+  (`api.key_value_store`, `mason kv`): small records its code reads later, never documents
+  or secrets. Anything a person reads is a result.
 - **A pack declares no dependencies** unless its code needs one beyond the standard library;
   ask before adding one. It never depends on mason: its `Pack.requires` says which mason it is
-  for, and equals its skills' `metadata.mason-requires`.
+  for, and equals its skills' `metadata.mason-requires`. From 0.10 that is `'>=0.10,<2'`: mason
+  only adds to what packs use until 2.0 (mason's `docs/packs.md` §9.2).
 - **A skill that changes bumps its `version`;** a skill that starts using a new mason command or
   field raises its `mason-requires` lower bound, and the pack's `requires` with it.
 - **A schema change bumps its version** and updates every skill that reads or writes it, and its

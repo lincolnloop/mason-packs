@@ -1,10 +1,12 @@
 """Read a project's errors from Sentry's REST API, keeping what a fix needs and no personal data.
 
-Authentication is a Sentry token in `SENTRY_AUTH_TOKEN`, so unattended runs work without an
-interactive login. Every endpoint used here accepts `event:read`, and nothing more is needed:
-a personal auth token with that scope, or an internal integration with read access to issues
-and events. Organization auth tokens are for CI, and Sentry doesn't document them as reaching
-these endpoints. Everything is read; nothing is changed in Sentry.
+Authentication is a Sentry token, fetched by this code when it is needed from where
+`[sentry-errors] sentry_token` says it is kept (`cmd:secret-tool lookup service sentry`, or
+`env:SENTRY_AUTH_TOKEN`), so it is never in the agent's session (mason's docs/packs.md §9.3).
+Every endpoint used here accepts `event:read`, and nothing more is needed: a personal auth token
+with that scope, or an internal integration with read access to issues and events. Organization
+auth tokens are for CI, and Sentry doesn't document them as reaching these endpoints. Everything
+is read; nothing is changed in Sentry.
 
 **Personal data stays in Sentry.** What these functions return goes to an agent and from there,
 possibly, into a pull request. So an event is cut down to its exception, its in-app stack frames
@@ -15,7 +17,6 @@ GitHub beyond what explains the bug.
 """
 
 import json
-import os
 import re
 import urllib.error
 import urllib.parse
@@ -23,8 +24,9 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from artifacts.api import SecretError, secret
+
 USER_AGENT = 'mason-sentry'
-TOKEN_VARIABLE = 'SENTRY_AUTH_TOKEN'
 TEXT_LIMIT = 500
 KEPT_TAGS = ('release', 'environment', 'transaction', 'server_name', 'level', 'handled')
 
@@ -51,10 +53,10 @@ def scrub(text: str | None, limit: int = TEXT_LIMIT) -> str | None:
 
 
 class Client:
-    def __init__(self, base_url: str, org: str, project: str, fetch: Fetch | None = None):
+    def __init__(self, base_url: str, org: str, project: str, fetch: Fetch):
         self.base = base_url.rstrip('/') + '/api/0'
         self.org, self.project = org, project
-        self._fetch = fetch or _http_fetch
+        self._fetch = fetch
 
     def _get(self, path: str, **params: str) -> tuple[Any, str]:
         query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
@@ -84,6 +86,15 @@ class Client:
             if not following or len(found) >= limit:
                 return found[:limit]
             data, link = self._fetch(following.group(1))
+
+    def reachable(self) -> None:
+        """Raise SentryError unless Sentry answers for the project with this token."""
+        self._get(
+            f'/organizations/{self.org}/issues/',
+            query=f'project:{self.project}',
+            statsPeriod='24h',
+            limit='1',
+        )
 
     def issue(self, issue_id: str, environment: str | None = None) -> dict[str, Any]:
         data, _ = self._get(
@@ -221,17 +232,38 @@ def _context_line(frame: dict[str, Any]) -> str | None:
     return None
 
 
-def client_from_config(settings: dict[str, Any]) -> Client:
-    return Client(settings['sentry_url'], settings['sentry_org'], settings['sentry_project'])
+def client_from_config(settings: dict[str, Any], fetch: Fetch | None = None) -> Client:
+    """A client for the project's Sentry, from its [sentry-errors] settings. Without `fetch`,
+    it fetches the token where `sentry_token` says, now, and raises SentryError if it can't."""
+    return Client(
+        settings['sentry_url'],
+        settings['sentry_org'],
+        settings['sentry_project'],
+        fetch or http_fetch(token(settings)),
+    )
 
 
-def _http_fetch(url: str) -> tuple[Any, str]:
-    token = os.environ.get(TOKEN_VARIABLE)
-    if not token:
+def token(settings: dict[str, Any]) -> str:
+    """The Sentry token, from where `[sentry-errors] sentry_token` says it is kept."""
+    try:
+        return secret(settings['sentry_token'])
+    except SecretError as exc:
         raise SentryError(
-            f'{TOKEN_VARIABLE} is not set: create a Sentry personal auth token with the '
-            'event:read scope'
-        )
+            f'the Sentry token ([sentry-errors] sentry_token): {exc}. It is a personal auth '
+            'token with the event:read scope'
+        ) from exc
+
+
+def http_fetch(token: str) -> Fetch:
+    """Fetch a URL from Sentry's API with the token."""
+
+    def fetch(url: str) -> tuple[Any, str]:
+        return _http_fetch(url, token)
+
+    return fetch
+
+
+def _http_fetch(url: str, token: str) -> tuple[Any, str]:
     request = urllib.request.Request(
         url,
         headers={

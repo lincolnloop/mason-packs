@@ -6,7 +6,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -30,8 +30,13 @@ NOT_OWNERS = {'sponsors', 'orgs', 'users', 'marketplace', 'apps', 'topics', 'fea
 Fetch = Callable[[str], Any]
 
 
-# A run's record, beside its run.json, when it stopped for an open PR (`render-stopped`).
-STOPPED = 'stopped.json'
+# The pack's name in its key/value store, and the keys of the records of runs that stopped
+# for an open PR (`render-stopped`), as `stopped/<run id>`.
+PACK = 'dependabot'
+STOPPED = 'stopped/'
+# Long enough for a year's report and its retrospective, and well under the store's limit of
+# values per project, at one stopped run a day at most.
+STOPPED_KEPT = timedelta(days=400)
 
 
 # The workflows whose pull requests the dependency retrospective judges.
@@ -104,18 +109,19 @@ def _names(ecosystem: str, package: str, lines: list[str]) -> bool:
     return any(found.search(line) for line in lines)
 
 
+def keep_stopped(store: str, record: dict[str, Any], env: Mapping[str, str] | None = None) -> None:
+    """Keep the record of a run that stopped for an open PR, in the pack's key/value store,
+    where the retrospective reads it (`stopped_runs`). Raises `api.KVError`."""
+    kept = api.key_value_store(store, PACK, env)
+    kept.set(f'{STOPPED}{record["id"]}', record, expires=STOPPED_KEPT)
+
+
 def stopped_runs(store: str, env: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
-    """The records of the runs that stopped because a PR was still open, kept with each run
-    on this machine (`render-stopped`)."""
-    found = []
-    for path in sorted(api.runs_directory(store, env).glob(f'*/{STOPPED}')):
-        try:
-            record = json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if isinstance(record, dict) and record.get('outcome') == 'stopped_pr_open':
-            found.append(record)
-    return found
+    """The records of the runs that stopped because a PR was still open (`keep_stopped`), in
+    the order they started. Raises `api.KVError`."""
+    kept = api.key_value_store(store, PACK, env)
+    found = [kept.get(key) for key in kept.keys(STOPPED)]
+    return [r for r in found if isinstance(r, dict) and r.get('outcome') == 'stopped_pr_open']
 
 
 def all_alerts(repo: str) -> list[dict[str, Any]]:

@@ -5,12 +5,11 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from artifacts import embed
 from mason_dependabot import github, outcomes
 from mason_dependabot import render as dependency_render
 
 from . import MASON
-from .fixtures import CHANGE, FINDING, RUN, make
+from .fixtures import CHANGE, EMBEDDED, FINDING, RUN, embed, make
 
 SINCE = datetime(2026, 10, 1, tzinfo=UTC)
 UNTIL = datetime(2026, 11, 1, tzinfo=UTC)
@@ -58,9 +57,7 @@ def raw_pr(number: int, state: str, **fields: object) -> dict:
             }
         },
     )
-    body = '\n'.join(
-        [embed.embed(change), embed.embed(FINDING), embed.embed({**RUN, 'outcome': 'pr_opened'})]
-    )
+    body = '\n'.join([embed(change), embed(FINDING), embed({**RUN, 'outcome': 'pr_opened'})])
     pr = {
         'number': number,
         'title': 'Security upgrades',
@@ -157,7 +154,7 @@ class PrTests(unittest.TestCase):
             {
                 'author': {'login': 'bot'},
                 'createdAt': '2026-10-15T10:01:00Z',
-                'body': embed.embed(stopped),
+                'body': embed(stopped),
             },
         ]
         result = build(raw_prs=[raw_pr(40, 'MERGED', comments=comments)])
@@ -495,7 +492,7 @@ class PackageTests(unittest.TestCase):
             },
             tracked_by=None,
         )
-        prs = [{'body': embed.embed(eol)}]
+        prs = [{'body': embed(eol)}]
         self.assertEqual(
             github.packages_to_check(alerts, prs), [('pip', 'django', 0), ('pip', 'pkg1', 2)]
         )
@@ -510,7 +507,7 @@ class PackageTests(unittest.TestCase):
             # Fixed within the period.
             alert(3, 'high', 'fixed', '2026-11-01T00:00:00Z', fixed_at='2026-11-10T00:00:00Z'),
         ]
-        later = {'createdAt': '2026-12-04T00:00:00Z', 'body': embed.embed(FINDING)}
+        later = {'createdAt': '2026-12-04T00:00:00Z', 'body': embed(FINDING)}
         self.assertEqual(github.packages_to_check(alerts, [later], until), [('pip', 'pkg2', 1)])
 
     def test_revert_package(self) -> None:
@@ -593,7 +590,7 @@ class ArtifactTests(unittest.TestCase):
         )
         self.assertIn('| `request` (npm) | stale, deprecated |', body)
         self.assertIn('### Proposed changes to the workflow', body)
-        self.assertEqual(embed.extract(body), [])  # the outcomes are kept in the store
+        self.assertNotIn(EMBEDDED, body)  # the outcomes are kept in the store
 
     def test_major_upgrades_are_marked(self) -> None:
         result = build(raw_prs=[
