@@ -1,14 +1,15 @@
 ---
 name: sentry-errors
 description: 'This skill should be used when asked to "triage Sentry for production", "run the Sentry triage", "run the Sentry pass", "look at the unresolved errors" or "what is Sentry reporting" in a project, interactively or unattended (from a scheduler or another agent). It reads one environment''s unresolved Sentry issues through the API (without personal data), groups them by root cause, checks each group''s releases and history, looks for groups that share a cause, and records every group as a finding, with a verdict: fixable, needs analysis, or not ours. It keeps the triage as mason''s copy and publishes it as an issue. It changes no code: sentry-fixes fixes the findings a person approves, one by one.'
-version: 2.1.0
+version: 2.2.0
 metadata:
-  mason-requires: '>=0.9,<0.10'
+  mason-requires: '>=0.9,<0.11'
   mason-task: 'Run the Sentry errors workflow for this project'
   mason-schedule: 'weekly mon 07:00'
   mason-kind: 'check'
   mason-produces: 'finding/2'
   mason-category: 'errors'
+  mason-reads: 'sentry-investigation'
   mason-env: 'SENTRY_AUTH_TOKEN'
 ---
 
@@ -59,7 +60,7 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
 
 | Action | Level |
 |---|---|
-| Read Sentry, the code, the git history and mason's notes | Unattended |
+| Read Sentry, the code, the git history and the kept investigations | Unattended |
 | Write findings and the triage to the run directory | Unattended |
 | Leave the triage for mason to keep, and publish it | Unattended: it is how the findings are seen |
 | Archive, resolve or assign issues in Sentry; fix data | Confirm first; unattended, the triage lists them |
@@ -75,11 +76,14 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
    Step 7 on every path out.
 3. `mason run-start $PROJECT sentry-errors`. `RUN` is the printed `dir`.
 4. **What is already in front of someone:** `mason open-findings $PROJECT -o $RUN/open.json`.
-   A group whose fingerprint is in it is skipped in Step 4.
-5. **What is already known:** `mason note list --project <project>`, and `mason note show <key>
-   --project <project>` for any note on an error, a fingerprint or an area this run sees. An
-   investigation (`../assessment/SKILL.md`) that found a cause is evidence for Step 4: cite
-   the note, and use what it found.
+   A group whose fingerprint is in it is skipped in Step 4, unless an investigation of it was
+   kept since (Step 1.5).
+5. **What is already known:** `mason results list --workflow sentry-investigation --project
+   <project>` lists the investigations kept (`../sentry-investigation/SKILL.md`), one per error,
+   each under its fingerprint with `.` for `/`. Read each one on an error, a fingerprint or an
+   area this run sees: `mason results get sentry-investigation/<key> --project <project>
+   --schema sentry-investigation/1 -o $RUN/investigations/<key>.json`. What it found is evidence
+   for Steps 4 and 5: its `cause`, its `verdict`, and the other errors it `explains`.
 
 ## Step 2: Pull the errors for one environment
 
@@ -141,7 +145,10 @@ For each group, answer **"how did this get through?"**, naming the step that mis
 for that path, a review that didn't check it, staging data that didn't exercise it. That is the
 seed of a fix to the process, not just the code.
 
-Skip a group whose fingerprint is in `$RUN/open.json`, saying so in the report.
+Skip a group whose fingerprint is in `$RUN/open.json`, saying so in the report, unless an
+investigation of that fingerprint was kept after the finding that holds it was recorded: then
+triage it again, from what the investigation found, and say in the new finding's claim which
+finding it replaces (`sentry-errors/<key>#<id>`), so a person can dismiss the old one.
 
 ## Step 5: Write a finding for each group
 
@@ -165,14 +172,15 @@ Write one `finding/2` per group to `$RUN/findings/<id>.json` (`mason schema find
 - `source`: `{"process": "sentry-errors", "refs": [<short ids>]}`;
 - `impact`: the group's total `events` and `users`, and `period_days`;
 - `evidence`: the frame (`file:line`), the release check, and what the event shows, each
-  `verified` or `inferred`; and any note from Step 1.5 that bears on it.
+  `verified` or `inferred`; and any investigation from Step 1.5 that bears on it, cited as
+  `sentry-investigation/<key>`.
 
 **The verdict** is the finding's `kind`:
 
 | Verdict | What it is | `kind` |
 |---|---|---|
-| Fixable | The cause is evident from the stack trace and the code, it is in this project, and a local change with a test that reproduces the error fixes it. A person may approve it for `sentry-fixes`. | `code_fix` |
-| Needs analysis | The cause isn't evident, the group may share a cause with others (Step 4), or the fix is too big for one PR. A person may approve an investigation (`mason run assessment --finding`). | `investigate` |
+| Fixable | The cause is evident from the stack trace and the code, or an investigation found it, it is in this project, and a local change with a test that reproduces the error fixes it. A person may approve it for `sentry-fixes`. | `code_fix` |
+| Needs analysis | The cause isn't evident, the group may share a cause with others (Step 4), or the fix is too big for one PR. A person may start an investigation (`mason run sentry-investigation --finding`). | `investigate` |
 | Bad data | The data is wrong; the code is right. | `data_fix` |
 | Not ours | Noise (a bot, a client error the code handles, a false positive), or upstream (a library bug, a service outage), or in a `related_repos` repo. | `archive`, `external` |
 
@@ -233,7 +241,9 @@ person**:
 - each `code_fix` finding, most users first, with the command that approves it for
   `sentry-fixes`: `mason approve sentry-errors/<key>#<id> --project <project>`;
 - each `investigate` finding, with the command that starts its investigation: `mason run
-  assessment --project <project> --finding sentry-errors/<key>#<id>`;
+  sentry-investigation --project <project> --finding sentry-errors/<key>#<id>`;
+- each finding a new one replaces (Step 4), with the command that dismisses it: `mason dismiss
+  sentry-errors/<key>#<id> --project <project> --reason '<replaced by the new finding>'`;
 - the archive and data-fix proposals.
 
 Then, on every path: `mason lock release $PROJECT sentry-errors`.
@@ -244,6 +254,7 @@ Then, on every path: `mason lock release $PROJECT sentry-errors`.
   personal data into GitHub.
 - Change anything in Sentry: archiving, resolving and assigning are a person's.
 - Change code, or open a branch or a pull request: fixing is `sentry-fixes`', once approved.
-- Report a group that is already in an open PR or triage issue.
+- Report a group that is already in an open PR or triage issue, unless an investigation kept
+  since gives it a new verdict (Step 4).
 - Treat an error from a branch deploy, or one already fixed on the main branch, as a new bug.
 - Call a group `code_fix` because a fix is easy to write, when its cause isn't clear.

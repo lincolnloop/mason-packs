@@ -2,16 +2,18 @@
 rules for workflow skills, and it is declared where mason finds it."""
 
 import ast
+import json
 import re
 import tomllib
 import unittest
 from pathlib import Path
 
-from artifacts import packs, project, skills, version
+from artifacts import packs, project, skills, validate, version
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKS = sorted(p.parent for p in ROOT.glob('*/pyproject.toml'))
 SKILLS = sorted(ROOT.glob('*/skills/*/SKILL.md'))
+JSON_BLOCK = re.compile(r'^```json\n(.*?)^```$', re.DOTALL | re.MULTILINE)
 
 
 class CodeTests(unittest.TestCase):
@@ -49,6 +51,27 @@ class CodeTests(unittest.TestCase):
                 self.assertEqual(loaded[name].requires, _requires(directory))
 
 
+class SchemaPageTests(unittest.TestCase):
+    def test_every_schema_has_a_page_whose_examples_validate(self) -> None:
+        # A page is what `mason schema` prints: its examples can't drift from the validator.
+        for pack in packs.installed().packs:
+            if pack.name not in {d.name for d in PACKS}:
+                continue
+            for schema in pack.schemas:
+                with self.subTest(pack=pack.name, schema=schema):
+                    assert pack.schema_pages is not None
+                    page = pack.schema_pages / f'{schema.split("/")[0]}.md'
+                    self.assertTrue(page.is_file())
+                    examples = [
+                        json.loads(body)
+                        for body in JSON_BLOCK.findall(page.read_text(encoding='utf-8'))
+                    ]
+                    found = [e for e in examples if e.get('schema') == schema]
+                    self.assertTrue(found)
+                    for example in found:
+                        self.assertEqual(validate(example), [])
+
+
 def _requires(directory: Path) -> str:
     """The mason versions every skill of a pack states: the pack states the same."""
     found = {skills.read(p).requires for p in (directory / 'skills').glob('*/SKILL.md')}
@@ -74,7 +97,7 @@ class SkillTests(unittest.TestCase):
     def test_another_skill_is_one_installed_beside_it(self) -> None:
         # A pack is installed on its own: a skill refers only to its own pack's skills, and to
         # those mason installs with itself.
-        masons = {'assessment', 'notes', 'skill-changes'}
+        masons = {'skill-changes'}
         for path in SKILLS:
             pack = path.parent.parent
             for name in re.findall(r'\.\./([a-z0-9-]+)/SKILL\.md', path.read_text()):

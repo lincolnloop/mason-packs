@@ -1,0 +1,10 @@
+# This workflow's settings, in [sentry-investigation] of a project's settings file (the format
+# is in mason's docs/packs.md §7). It reads Sentry with [sentry-errors]' settings.
+
+# Where an investigation is published (mason's docs/packs.md §7). By default it is kept and not
+# published: `mason publish sentry-investigation/<key>` publishes one when the developer
+# chooses. `publish = ['issue']` publishes every investigation as soon as it is kept.
+[publish]
+type = 'targets'
+required = true
+default = { issue = 'manual' }

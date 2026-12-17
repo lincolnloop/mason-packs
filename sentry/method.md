@@ -4,10 +4,11 @@ The checks this pack's workflows make, with the reason for each, so a skill that
 them can be changed on purpose. A skill's `SKILL.md` is the operational form; this page is the
 why. What holds across every workflow is in mason's `docs/method.md`.
 
-## `sentry-errors` and `sentry-fixes`
+## `sentry-errors`, `sentry-investigation` and `sentry-fixes`
 
-`sentry-errors` triages; `sentry-fixes` fixes the findings a person approves, one by one. An
-error has no independent measure of how safe its fix is, as a version number is for an upgrade.
+`sentry-errors` triages; `sentry-investigation` finds the cause of an error the triage couldn't;
+`sentry-fixes` fixes the findings a person approves, one by one. An error has no independent
+measure of how safe its fix is, as a version number is for an upgrade.
 
 - **Filter by environment first.** A Sentry issue groups events from every environment, and an
   error staging sees is a different matter from one production sees.
@@ -42,6 +43,16 @@ error has no independent measure of how safe its fix is, as a version number is 
   may be open together; a group already in an open PR or triage issue is never reported twice.
 - **Check an approved finding still holds before fixing it,** and stop when the fix needs more
   than it describes: that is an investigation, not a bigger fix.
+- **One document per error, kept under its fingerprint.** An investigation is the pack's own
+  result (`sentry-investigation/1`), not a free-form note: a cause, how sure it is, the evidence,
+  what was ruled out, a verdict and next steps. The triage reads it by the fingerprint it already
+  writes, and a later investigation of the same error replaces it, so there is one place to look.
+- **An investigation recommends; the next triage decides.** It never fixes or approves anything:
+  a cause it found becomes a `code_fix` finding in the next triage, for a person to approve, so
+  a fix always goes through the same approval, however it was diagnosed.
+- **Kept, then published by choice.** Most investigations matter only to the next triage, so by
+  default they are kept and published only when the developer runs `mason publish`; a project
+  that wants each one seen sets `[sentry-investigation] publish` to publish on keeping.
 
 ## `sentry-retrospective`
 

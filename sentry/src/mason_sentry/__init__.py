@@ -2,23 +2,28 @@
 and check that the fixes worked, with the code they need.
 
 - `sentry-errors` triages one environment's unresolved Sentry issues into findings;
+- `sentry-investigation` investigates one error whose cause the triage couldn't find
+  (`sentry-investigation/1`), so the next triage can give it a verdict;
 - `sentry-fixes` fixes one approved finding per run;
 - `sentry-retrospective` checks whether each fix's errors stopped (`sentry-outcomes/2`).
 
-mason adds the pack's commands and schema to its own (artifacts/packs.py).
+mason adds the pack's commands and schemas to its own (artifacts/packs.py).
 """
 
 from pathlib import Path
 
 from artifacts.api import Pack
 
-from . import cli, sentry_outcomes, terms
+from . import cli, investigation, sentry_outcomes, terms
 
 PACK = Pack(
     name='sentry',
-    requires='>=0.9,<0.10',
-    skills=('sentry-errors', 'sentry-fixes', 'sentry-retrospective'),
-    schemas={sentry_outcomes.SCHEMA: sentry_outcomes.validate},
+    requires='>=0.9,<0.11',
+    skills=('sentry-errors', 'sentry-investigation', 'sentry-fixes', 'sentry-retrospective'),
+    schemas={
+        sentry_outcomes.SCHEMA: sentry_outcomes.validate,
+        investigation.SCHEMA: investigation.validate,
+    },
     schema_pages=Path(__file__).resolve().parent / 'schemas',
     commands=cli.register,
     change_terms=terms.CHANGES,

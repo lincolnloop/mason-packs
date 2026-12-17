@@ -20,6 +20,11 @@ trace_path_prefixes = ['apps/', 'src/']
 # Repositories a fix may belong in instead, such as infrastructure configuration.
 related_repos = ['example-org/infrastructure']
 
+[sentry-investigation]
+# Investigations are kept, one per error, and published only by `mason publish
+# sentry-investigation/<key>`, by default. This publishes each as an issue as soon as it is kept.
+publish = ['issue']
+
 [sentry-fixes]
 # Fixes only the findings you approve (`mason approve`), one pull request each.
 verify = ['make test']

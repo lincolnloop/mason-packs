@@ -7,7 +7,7 @@ only the packs for the services your projects use.
 | Pack | Workflows | What they do |
 |---|---|---|
 | `dependabot` | `dependency-assessment`, `dependency-upgrades`, `dependency-major-upgrades`, `dependency-report`, `dependency-retrospective` | classify Dependabot alerts, open the upgrade pull requests, report on them monthly, and learn from what happened to the upgrades |
-| `sentry` | `sentry-errors`, `sentry-fixes`, `sentry-retrospective` | triage unresolved Sentry errors, fix the ones a person approves, and check whether the fixes worked |
+| `sentry` | `sentry-errors`, `sentry-investigation`, `sentry-fixes`, `sentry-retrospective` | triage unresolved Sentry errors, investigate the ones whose cause isn't clear, fix the ones a person approves, and check whether the fixes worked |
 | `code-review` | `code-review`, `code-review-retrospective` | review pull requests, and learn from what people did with the findings |
 
 Each pack's `method.md` gives the reasons for its workflows' checks, and its

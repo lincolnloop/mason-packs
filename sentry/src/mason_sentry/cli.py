@@ -11,7 +11,7 @@ from typing import Any
 from artifacts import api
 from artifacts.api import PROJECT_HELP, Refused, project_dir, validate
 
-from . import render, sentry, sentry_outcomes
+from . import investigation, render, sentry, sentry_outcomes
 
 
 def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | None]]:
@@ -64,12 +64,25 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
     cmd.add_argument('--findings', type=Path, nargs='*', default=[], help='the findings files')
     cmd.add_argument('--title', action='store_true', help='print only the title')
     cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser(
+        'render-investigation',
+        help='render a sentry-investigation/1 as its page, and write the manifest that keeps it',
+    )
+    cmd.add_argument('investigation', type=Path, help='the sentry-investigation/1, in the run')
+    cmd.add_argument('--run', type=Path, required=True, help="the run's run.json")
+    cmd.add_argument('-o', '--output', type=Path, required=True, help='the page, in the run')
+    cmd.add_argument(
+        '--manifest', type=Path, required=True, help="the result's manifest: <run>/result.json"
+    )
+    cmd.add_argument('--category', help="the label to list it under, over the workflow's own")
     return {
         'sentry-issues': _sentry_issues,
         'sentry-event': _sentry_event,
         'render-triage': _render_triage,
         'collect-sentry-outcomes': _collect_sentry_outcomes,
         'render-sentry-retrospective': _render_sentry_retrospective,
+        'render-investigation': _render_investigation,
     }
 
 
@@ -175,3 +188,29 @@ def _render_sentry_retrospective(args: argparse.Namespace) -> str:
         return render.sentry_retrospective_body(collected, findings, record)
     except ValueError as exc:
         raise Refused(str(exc)) from exc
+
+
+def _render_investigation(args: argparse.Namespace) -> None:
+    (record,) = api.load_artifacts(args.run, schema='run/1')
+    (found,) = api.load_artifacts(args.investigation, schema=investigation.SCHEMA)
+    if found['run'] != record['id']:
+        raise Refused(f'the investigation is from run {found["run"]!r}, not {record["id"]!r}')
+    run_dir = args.run.resolve().parent
+    files: dict[str, str] = {}
+    for name, path in (('-o', args.output), ('investigation', args.investigation)):
+        try:
+            files[name] = path.resolve().relative_to(run_dir).as_posix()
+        except ValueError:
+            raise Refused(f'{name}: {path} is not in the run directory, {run_dir}') from None
+    if args.manifest.resolve() != run_dir / 'result.json':
+        raise Refused(f'--manifest: the run keeps its result from {run_dir / "result.json"}')
+    kept = investigation.manifest(found, files['-o'], files['investigation'], args.category)
+    errors = api.validate(kept)
+    if errors:
+        raise Refused('\n'.join(['the manifest is invalid:', *errors]))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(investigation.body(found, record), encoding='utf-8')
+    args.manifest.write_text(json.dumps(kept, indent=2) + '\n', encoding='utf-8')
+    print(
+        f'{kept["title"]} will be kept as {investigation.WORKFLOW}/{kept["key"]}', file=sys.stderr
+    )

@@ -4,8 +4,8 @@ Guidance for coding agents working **on** this repository. `CLAUDE.md` is a syml
 file. mason's own `AGENTS.md` holds for everything here; what follows is what differs.
 
 - **Each pack is installed alone,** from its directory. So no pack imports another, and a skill
-  refers only to its own pack's skills and mason's (`assessment`, `notes`, `skill-changes`):
-  those are the ones installed beside it. `tests/test_packs.py` holds every pack to this.
+  refers only to its own pack's skills and mason's (`skill-changes`): those are the ones
+  installed beside it. `tests/test_packs.py` holds every pack to this.
 - **A pack imports from mason only `artifacts.api`** (mason's `docs/packs.md` §9). What else is
   in mason may change in any release. Copy a small helper into the pack rather than reaching
   for one of mason's.
