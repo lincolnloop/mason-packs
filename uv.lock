@@ -17,12 +17,12 @@ source = { git = "https://github.com/lincolnloop/mason?tag=v0.10.0#50e92c83b078b
 
 [[package]]
 name = "mason-code-review"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "code-review" }
 
 [[package]]
 name = "mason-dependabot"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "dependabot" }
 
 [[package]]
@@ -50,5 +50,5 @@ dev = [
 
 [[package]]
 name = "mason-sentry"
-version = "0.9.0"
+version = "0.10.0"
 source = { editable = "sentry" }
