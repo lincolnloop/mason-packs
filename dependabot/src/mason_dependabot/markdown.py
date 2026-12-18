@@ -15,6 +15,13 @@ def link(url: str) -> str:
     return f'<{url}>'
 
 
+def alert(project: str, number: int, label: str | None = None) -> str:
+    """A Dependabot alert, as a link to it: never `#N`, which GitHub links to the project's issue
+    or pull request of that number."""
+    text = label or f'alert {number}'
+    return f'[{text}](https://github.com/{project}/security/dependabot/{number})'
+
+
 def quantity(number: int, noun: str, plural: str | None = None) -> str:
     return f'{number} {noun if number == 1 else plural or noun + "s"}'
 

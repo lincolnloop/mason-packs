@@ -163,6 +163,9 @@ object with these fields (`mason schema change`) and nothing else:
 - `verified`, `not_verified`: each check, as Step 4 recorded it;
 - `revert`: the upgrade and its code changes revert together, as one range of commits.
 
+In these fields, write an alert as `alert <N>`, never `#<N>`: GitHub links `#<N>` to the
+project's issue or pull request with that number.
+
 Then build the change. The command fills in the run, the branch and the commit the PR opens at,
 the success signal (`dependabot.alerts_closed`, every alert in `closed`, checked a day after
 merging) and the derived tables under `dependabot` (`mason schema dependabot-terms`):

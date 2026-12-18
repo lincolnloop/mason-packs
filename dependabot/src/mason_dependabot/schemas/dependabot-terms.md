@@ -4,6 +4,10 @@ What the dependabot pack adds to mason's `finding/2` and `change/2` (`mason sche
 `mason schema change`): a key named `dependabot` on each, its kinds and its signal. The pack
 checks them, so `mason validate` knows them only with the pack installed.
 
+A ref names an alert as `dependabot#<N>`. In anything a person reads (a claim, a note, a title,
+a summary), write `alert <N>`, never `#<N>`: GitHub links `#<N>` to the project's issue or pull
+request with that number. The pack's own tables and lists link each alert to its page.
+
 ## In a finding
 
 `dependabot` is the package a finding is about. `dependency-assessment` writes one finding per

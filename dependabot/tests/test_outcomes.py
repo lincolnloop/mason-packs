@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -590,6 +591,12 @@ class ArtifactTests(unittest.TestCase):
         )
         self.assertIn('| `request` (npm) | stale, deprecated |', body)
         self.assertIn('### Proposed changes to the workflow', body)
+        # Alerts past target link to the alert: a bare #N is the project's issue or PR of that
+        # number to GitHub. #40 and #41 are pull requests, so they stay as they are.
+        self.assertRegex(
+            body, r'\| \[\d+\]\(https://github\.com/[^)]+/security/dependabot/\d+\) \|'
+        )
+        self.assertEqual(re.findall(r'(?<![\w/\[])#\d+', body.split('###')[0]), ['#40', '#41'])
         self.assertNotIn(EMBEDDED, body)  # the outcomes are kept in the store
 
     def test_major_upgrades_are_marked(self) -> None:

@@ -66,5 +66,8 @@ why. What holds across every workflow is in mason's `docs/method.md`.
 - **Abandonment is a judgement from several signals:** no release for a long time, a
   deprecation notice, an archived repository, alerts that never get a fix. Any one alone can be
   a finished, stable package. The report shows the signals and the options; a person decides.
+- **An alert is never `#N`.** GitHub links `#N` to the project's issue or pull request with
+  that number, so a report that lists alerts that way points readers at unrelated work. The
+  pack links each alert to its own page, and the agent writes `alert N`.
 - **Collect with a script; judge with the agent.** The agent never counts or dates anything, so
   the numbers in the report can be trusted and compared across retrospectives.

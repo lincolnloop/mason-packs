@@ -8,7 +8,7 @@ from artifacts import api
 from artifacts.api import findings_section, period_name, pr_outcome, published, run_line
 
 from . import assessment, deps
-from .markdown import cell, day_name, link, month_name, quantity, run_details
+from .markdown import alert, cell, day_name, link, month_name, quantity, run_details
 
 MAJOR_UPGRADES = 'dependency-major-upgrades'
 
@@ -78,8 +78,8 @@ def retrospective_body(
             '|---|---:|---|---:|',
         ]
         lines += [
-            f'| {a["severity"].capitalize()} | #{a["number"]} | `{a["package"]}` '
-            f'| {_number(a["age_days"])} days |'
+            f'| {a["severity"].capitalize()} | {alert(run["project"], a["number"], str(a["number"]))} '
+            f'| `{a["package"]}` | {_number(a["age_days"])} days |'
             for a in overdue
         ]
         lines += ['', '</details>']
@@ -231,7 +231,7 @@ def assessment_body(
         lines.append('')
     fixed = [row for row in alerts if row['classification'] == 'already_fixed']
     if fixed:
-        numbers = ', '.join(f'#{row["number"]}' for row in fixed)
+        numbers = ', '.join(alert(run['project'], row['number']) for row in fixed)
         lines += [
             '## Already fixed',
             '',
@@ -265,14 +265,20 @@ def assessment_comment(
     lines = [f'**Reassessed {day_name(assessment["assessed_at"])}:** {summary}', '']
 
     def row(item: dict[str, Any], extra: str = '') -> str:
-        return f'- #{item["number"]} `{item["package"]}` ({item["severity"]}): {item["classification"].replace("_", " ")}{extra}'
+        return (
+            f'- {alert(run["project"], item["number"])} `{item["package"]}` ({item["severity"]}): '
+            f'{item["classification"].replace("_", " ")}{extra}'
+        )
 
     if new:
         lines += ['New:', *(row(i) for i in new), '']
     if closed:
         lines += [
             'Closed:',
-            *(f'- #{i["number"]} `{i["package"]}` ({i["severity"]})' for i in closed),
+            *(
+                f'- {alert(run["project"], i["number"])} `{i["package"]}` ({i["severity"]})'
+                for i in closed
+            ),
             '',
         ]
     if moved:
@@ -572,7 +578,9 @@ def stopped_comment(run: dict[str, Any], pr: int, missing: list[dict[str, Any]])
             '|---|---:|---|',
         ]
         lines += [
-            f'| {a["severity"].capitalize()} | #{a["number"]} | `{a["package"]}` |' for a in missing
+            f'| {a["severity"].capitalize()} | {alert(run["project"], a["number"], str(a["number"]))} '
+            f'| `{a["package"]}` |'
+            for a in missing
         ]
         lines += ['', '</details>']
     else:

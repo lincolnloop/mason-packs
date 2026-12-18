@@ -19,7 +19,7 @@ from typing import Any
 from artifacts.api import ChangeTerms, Checker, FindingTerms
 
 from . import deps
-from .markdown import quantity
+from .markdown import alert, quantity
 
 ECOSYSTEMS = ('pip', 'npm')
 # Ordered as the dependency-assessment skill classifies: the first that applies wins.
@@ -173,9 +173,9 @@ def sections(change: dict[str, Any]) -> list[str]:
     if value.get('dependencies'):
         lines += [*_dependency_table(value['dependencies']), '']
     if value.get('alerts'):
-        lines += [*_alert_table(value['alerts']), '']
+        lines += [*_alert_table(change['project'], value['alerts']), '']
     if value.get('unassessed'):
-        lines += [*_unassessed(value['unassessed']), '']
+        lines += [*_unassessed(change['project'], value['unassessed']), '']
     return lines[:-1] if lines else lines
 
 
@@ -233,7 +233,7 @@ def _dependency_table(dependencies: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def _alert_table(alerts: dict[str, Any]) -> list[str]:
+def _alert_table(project: str, alerts: dict[str, Any]) -> list[str]:
     open_before = alerts['open_before']
     closed = Counter(a['severity'] for a in alerts['closed'])
     total_open = sum(open_before.values())
@@ -255,15 +255,19 @@ def _alert_table(alerts: dict[str, Any]) -> list[str]:
         f'| **{total_open - len(alerts["closed"])}** |'
     )
     if alerts['already_fixed']:
-        numbers = ', '.join(f'#{a["number"]} ({a["package"]})' for a in alerts['already_fixed'])
+        numbers = ', '.join(
+            f'{alert(project, a["number"])} ({a["package"]})' for a in alerts['already_fixed']
+        )
         lines += ['', f'Already fixed before this change, so they should close anyway: {numbers}.']
     if alerts['undecided']:
-        numbers = ', '.join(f'#{a["number"]} ({a["package"]})' for a in alerts['undecided'])
+        numbers = ', '.join(
+            f'{alert(project, a["number"])} ({a["package"]})' for a in alerts['undecided']
+        )
         lines += ['', f'Could not decide from version ranges, so check by hand: {numbers}.']
     return lines
 
 
-def _unassessed(alerts: list[dict[str, Any]]) -> list[str]:
+def _unassessed(project: str, alerts: list[dict[str, Any]]) -> list[str]:
     order = {severity: index for index, severity in enumerate(deps.SEVERITIES)}
     rows = sorted(alerts, key=lambda a: (order.get(a['severity'], 9), a['number']))
     return [
@@ -274,5 +278,9 @@ def _unassessed(alerts: list[dict[str, Any]]) -> list[str]:
         '',
         '| Severity | Alert | Package |',
         '|---|---:|---|',
-        *(f'| {a["severity"].capitalize()} | #{a["number"]} | `{a["package"]}` |' for a in rows),
+        *(
+            f'| {a["severity"].capitalize()} | {alert(project, a["number"], str(a["number"]))} '
+            f'| `{a["package"]}` |'
+            for a in rows
+        ),
     ]

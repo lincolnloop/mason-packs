@@ -163,7 +163,10 @@ class RenderTests(unittest.TestCase):
         self.assertIn('Continues https://x/issues/1.', body)
         self.assertLess(body.index('## Major upgrades'), body.index('## Easy upgrades'))
         self.assertIn('| `pillow` (pip) | 1.0.0 | 2.0.0 | 2 | Critical | not tracked |', body)
-        self.assertIn('Installed versions already fix #4', body)
+        self.assertIn(
+            'Installed versions already fix [alert 4](https://github.com/example/project/security/dependabot/4)',
+            body,
+        )
         self.assertNotIn(EMBEDDED, body)  # the data is read from the store
 
     def test_comment(self) -> None:
@@ -173,7 +176,11 @@ class RenderTests(unittest.TestCase):
             assessment.changes(before, after), after, RUN_RECORD
         )
         self.assertTrue(text.startswith('**Reassessed 19 November 2026:** 1 closed.'))
-        self.assertIn('- #4 `certifi` (high)', text)
+        self.assertIn(
+            '- [alert 4](https://github.com/example/project/security/dependabot/4) `certifi` (high)',
+            text,
+        )
+        self.assertNotRegex(text, r'(?<![\w/\[])#\d')
         unchanged = dependency_render.assessment_comment(
             assessment.changes(after, after), after, RUN_RECORD
         )

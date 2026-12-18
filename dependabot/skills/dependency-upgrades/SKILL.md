@@ -334,6 +334,9 @@ Write what only the run can say to `$RUN/change-notes.json`, a JSON object with 
 - `verified`, `not_verified`: each check, as Step 4 recorded it.
 - `revert`: each package is its own commit and can be reverted alone.
 
+In these fields, write an alert as `alert <N>`, never `#<N>`: GitHub links `#<N>` to the
+project's issue or pull request with that number.
+
 Then build the change from it. The command fills in the rest: the run, the branch and the
 commit the PR opens at (a retrospective compares it with the merged head), the success signal
 (`dependabot.alerts_closed`, every alert in `closed`, checked a day after merging), and the

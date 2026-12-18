@@ -50,7 +50,10 @@ class ChangeBodyTests(unittest.TestCase):
         body = render_change(change, [FINDING], RUN)
         self.assertIn('## Awaiting assessment', body)
         self.assertIn('2 alerts opened after the assessment this PR was made from', body)
-        self.assertLess(body.index('#30'), body.index('#31'))  # most severe first
+        self.assertLess(
+            body.index('dependabot/30)'), body.index('dependabot/31)')
+        )  # severest first
+        self.assertIn('| [30](https://github.com/example/project/security/dependabot/30) |', body)
         self.assertNotIn('Awaiting assessment', render_change(CHANGE, [FINDING], RUN))
 
     def test_dependency_tables_are_derived(self) -> None:
@@ -120,7 +123,12 @@ class ChangeBodyTests(unittest.TestCase):
         self.assertIn('2 of the 6 open alerts close when this merges.', body)
         self.assertIn('| Critical | 2 | 1 | 1 |', body)
         self.assertIn('| **Total** | **6** | **2** | **4** |', body)
-        self.assertIn('check by hand: #12 (odd)', body)
+        self.assertIn(
+            'check by hand: [alert 12](https://github.com/example/project/security/dependabot/12) (odd)',
+            body,
+        )
+        # A bare #N is an issue or pull request to GitHub, not an alert.
+        self.assertNotRegex(body, r'(?<![\w/\[])#\d')
 
     def test_findings_left_out(self) -> None:
         eol = make(
@@ -182,7 +190,10 @@ class StoppedCommentTests(unittest.TestCase):
         )
         self.assertIn('2 open alerts are not covered by this PR (1 critical, 1 medium)', comment)
         self.assertIn('<summary>The 2 alerts</summary>', comment)
-        self.assertIn('| Critical | #12 | `django` |', comment)
+        self.assertIn(
+            '| Critical | [12](https://github.com/example/project/security/dependabot/12) | `django` |',
+            comment,
+        )
         self.assertNotIn(EMBEDDED, comment)  # the record is kept with the run
         self.assertTrue(is_masons_post(comment))
         record = dependency_render.stopped_record(RUN, 40, missing)

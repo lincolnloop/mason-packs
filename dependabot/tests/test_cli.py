@@ -58,9 +58,12 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('1 open alert is not covered by this PR', result.stdout)
-        self.assertIn('| Medium | #12 | `django` |', result.stdout)
+        self.assertIn(
+            '| Medium | [12](https://github.com/example/project/security/dependabot/12) | `django` |',
+            result.stdout,
+        )
         # pillow's alert 7 is cited by the PR's finding, so it is covered.
-        self.assertNotIn('#7', result.stdout.split('<!--')[0])
+        self.assertNotIn('dependabot/7)', result.stdout.split('<!--')[0])
 
 
 if __name__ == '__main__':
