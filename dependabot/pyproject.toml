@@ -2,7 +2,7 @@
 
 [project]
 name = 'mason-dependabot'
-version = '0.11.0'
+version = '0.11.1'
 description = 'mason pack: Dependabot alerts: assess, upgrade, report and review the dependency work'
 requires-python = '>=3.12'
 # A pack runs inside mason and imports only artifacts.api from it: mason is never a dependency,
