@@ -1,9 +1,9 @@
 ---
 name: dependency-assessment
 description: 'This skill should be used when asked to "run the dependency assessment", "assess the Dependabot alerts", "triage Dependabot alerts", "what is the state of our security alerts" or "update the dependency assessment" in a project, interactively or unattended (from a scheduler or another agent). It pulls every open Dependabot alert, classifies each against what is actually installed on the main branch (separating end-of-life lines, blocked ranges, major bumps and missing fixes from easy upgrades), searches for existing tracked work, writes a finding per package, and publishes the result to the month''s assessment issue: the body is replaced with the latest assessment and a comment says what changed. It changes no code: dependency-upgrades applies the easy findings.'
-version: 1.9.1
+version: 1.10.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the dependency assessment for this project'
   mason-schedule: 'daily 06:00'
   mason-kind: 'check'
@@ -32,8 +32,13 @@ This skill changes no code. `dependency-upgrades` reads the issue and applies th
 schema <name>` prints what each field of a schema means. Other skills named here are installed
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
-printed in Step 1.4. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. What this workflow reads from GitHub, it reads with this pack's commands
+(`mason alerts`, `mason release-lines`, `mason dependency-tracked-work`), and what earlier runs
+published, from mason's store. mason fetched the project before the run, checked the `automation`
+label the issue carries, and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option (`-o`, `--body-file`).
@@ -72,16 +77,11 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
 2. **One run at a time.** `mason lock acquire $PROJECT dependency-assessment`. If it is refused,
    another run is active: stop, without releasing it. From here on, release it in Step 7 on every
    path out, stops included.
-3. **The label.** `gh label list --repo <repo.name> --search automation` must show `automation`,
-   which the issue carries. If it doesn't: interactive, ask before creating it
-   (`gh label create automation --repo <repo.name> --description 'Opened by an agent workflow'`);
-   unattended, stop.
-4. **Start the run's record:** `mason run-start $PROJECT dependency-assessment`. `RUN` is the
+3. **Start the run's record:** `mason run-start $PROJECT dependency-assessment`. `RUN` is the
    printed `dir`. Its `run.json` `produced_by.automation_sha` goes in every finding.
-5. **Read the main branch, not the checkout.** A checkout may be behind, or have local changes.
-   Fetch, and read every manifest and lockfile at `origin/<main_branch>`:
+4. **Read the main branch, not the checkout.** A checkout may be behind, or have local changes.
+   mason fetched it before the run; read every manifest and lockfile at `origin/<main_branch>`:
    ```sh
-   git -C $PROJECT fetch origin <main_branch>
    git -C $PROJECT show origin/<main_branch>:<path>
    ```
 
@@ -101,6 +101,20 @@ alert's own version field isn't always present:
   more than one path, at different versions, so check them all. Note whether `package.json` lists
   it directly.
 
+Then let the pack compare each vulnerable copy's release line with the advisory's patched
+versions, for every alert at once. Give one `--pip '<entry>'` per `pip_requirements` entry and one
+`--npm '<dir>/package-lock.json'` per `npm_projects` directory (`package-lock.json` for `.`):
+
+```sh
+mason release-lines --repo $PROJECT --ref origin/<main_branch> --alerts $RUN/alerts.json <flags> -o $RUN/lines.json
+```
+
+For each alert it gives the advisory's `patched` versions, each vulnerable installed copy with its
+release `line` (the first two numbers: Django `5.1`, `0.10`) and the patched versions in that
+line, and `eol`: `true` when a vulnerable copy's line was never patched, `null` when a version
+couldn't be ordered (decide that one by hand from the same fields), and `no_fix` when the
+advisory has no patched version at all.
+
 Work in severity order, critical first.
 
 ## Step 3: Classify every flagged package
@@ -109,18 +123,9 @@ Work through these in order. The first one that applies wins.
 
 1. **Already fixed.** The installed version is `>=` the alert's `first_patched_version`.
 2. **No upstream fix.** `first_patched_version` is null.
-3. **EOL line.** Check this explicitly, for every alert:
-   ```sh
-   gh api repos/<repo.name>/dependabot/alerts/<N> \
-     -q '[.security_advisory.vulnerabilities[] | {range: .vulnerable_version_range, patched: .first_patched_version.identifier}]'
-   ```
-   Each entry is a vulnerable range and the first version that fixes it. Find the installed
-   release **line** (e.g. Django `5.1.x`; for a `0.x` version, the first two numbers, since a
-   `0.x` minor bump is a breaking one). If no entry's patched version is in that line, the
-   advisory was never patched for it: the line is end-of-life, not "fixed in 5.2.16". Flag the
-   dependency, not the alert, because it will keep generating alerts with no point fix until the
-   line changes. Check every entry: an advisory often patches several lines (`6.4.x`, `7.3.x` and
-   `8.x`), and the installed line may or may not be among them.
+3. **EOL line:** `eol` is `true` in `$RUN/lines.json`. The advisory was never patched for the
+   installed line: it is end-of-life, not "fixed in 5.2.16". Flag the dependency, not the alert,
+   because it will keep generating alerts with no point fix until the line changes.
 4. **Blocked by a parent's range.** A fix exists, but another package requires this one in a
    range that excludes it. Show it from the lockfile: for npm, the parent's entry in
    `packages` (its `dependencies` or `peerDependencies`); for pip, the requirement of the package
@@ -134,11 +139,11 @@ Work through these in order. The first one that applies wins.
 **Existing tracked work.** Search before writing up an EOL line or a major bump:
 
 ```sh
-gh issue list --repo <repo.name> --search '<package>' --state all --json number,title,state,url
-gh pr list --repo <repo.name> --search '<package>' --state all --json number,title,state,url,updatedAt
+mason dependency-tracked-work $PROJECT <package> -o $RUN/tracked-<package>.json
 ```
 
-Give the link, its state, and how many days since `updatedAt`. A stale open PR for an EOL
+It lists the issues and pull requests that mention the package, newest first. Give the link, its
+state, and `days_since_update`. A stale open PR for an EOL
 dependency is a finding in its own right.
 
 ## Step 4: Write a finding for each package
@@ -179,20 +184,17 @@ last:
 mason results get dependency-assessment --latest --schema assessment/1 --project <project> -o $RUN/previous.json
 ```
 
-For the very first assessment there is none: leave out `--previous` below. Then look for the
-month's issue, by exact title:
+For the very first assessment there is none: leave out `--previous` below.
+
+Whether this run starts the month, and which month it carries on from, the pack reads from
+mason's store, which recorded where it published each month's assessment:
 
 ```sh
-gh issue list --repo <repo.name> --label automation --state open --search 'in:title "<title>"' --json number,url,title
+mason render-assessment $RUN/assessment.json --run $RUN/run.json --continues
 ```
 
-**If it doesn't exist,** this run starts the month. Look for the previous month's open issue:
-
-```sh
-gh issue list --repo <repo.name> --label automation --state open --search 'in:title "Dependency assessment:"' --json number,url,title
-```
-
-If there is one, pass `--previous-issue <its url>` to `render-assessment` below.
+It prints the earlier month (`YYYY-MM`) when this run starts the month and that month's assessment
+was published to an issue, and an empty line otherwise. The body below links to that issue itself.
 
 Render the body and the comment on what changed:
 
@@ -210,9 +212,12 @@ Then leave the result for mason to keep, as `$RUN/result.json` (`mason schema re
   "title": "<title>",
   "body": "body.md",
   "comment": "comment.md",
-  "files": ["assessment.json", "findings/*.json"]
+  "files": ["assessment.json", "findings/*.json"],
+  "continues": "<the month --continues printed>"
 }
 ```
+
+Leave `continues` out when `--continues` printed an empty line.
 
 and keep and publish it now, since the issue is the hand-off and needs no confirmation:
 
@@ -223,15 +228,9 @@ mason keep $RUN --publish
 `keep` validates the files, saves them as mason's copy of the month, and publishes it where the
 project's settings say (`[dependency-assessment] publish`, by default an issue). For an issue it
 finds the month's issue on GitHub: it opens it, with the comment, the first time in a month, and
-on every later run replaces its body and adds the comment. It prints the link. Each run's
-assessment is kept in mason; `mason results` lists them.
-
-When this run started the month and there was a previous month's issue, close it, pointing at
-the new one:
-
-```sh
-gh issue close <previous N> --repo <repo.name> --comment 'Continued in <new url>.'
-```
+on every later run replaces its body and adds the comment. It prints the link. With
+`continues`, opening the month's issue also closes the previous month's, pointing at the new one.
+Each run's assessment is kept in mason; `mason results` lists them.
 
 ## Step 7: Report and release the lock
 

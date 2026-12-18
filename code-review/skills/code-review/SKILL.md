@@ -1,9 +1,9 @@
 ---
 name: code-review
 description: 'This skill should be used when asked to "review PR #N", "review this pull request", "do a code review of #N", "re-review #N" or "follow up on the review of #N" in a project, interactively or unattended (from a scheduler or another agent). It gathers the pull request, its diff annotated with line coordinates, and any earlier review by this skill; reviews the change against the project''s own rules; writes the findings as a validated review.json; and keeps one consolidated review, which mason posts on the pull request, that neither approves nor blocks. A follow-up review reports what happened to each earlier finding.'
-version: 1.5.1
+version: 1.6.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the code review for pull request #{pr} in this project'
   mason-schedule: 'off'
   mason-inputs: 'pr'
@@ -27,7 +27,9 @@ person's job, or another step's.
 `mason schema <name>` prints what each field of a schema means. Other skills named here are
 installed beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working
 directory when launched from the project, or the directory named in the request. `RUN` is the run directory,
-printed in Step 1.3. These are names for paths, not shell variables: write each path out in full in
+printed in Step 1.3. **GitHub is mason's to reach:** the session has no GitHub token, and `gh`,
+`git push` and `git fetch` are refused; mason fetched the PR's head and the project's branches
+before the run. These are names for paths, not shell variables: write each path out in full in
 commands. Unattended, a command that uses or assigns a shell variable, or redirects output with `>`,
 is refused; every command here that saves a file does it with its own option.
 
@@ -86,12 +88,15 @@ Stop if:
 - the PR is `closed` or `merged`;
 - it is a `draft` (interactive: ask; unattended: stop, since a draft isn't ready for review).
 
-To read a file as it is in the PR, fetch the head once and read from it, without checking it out:
+To read a file as it is in the PR, read it from the head, without checking it out. mason fetched
+the head before the run (the session can't fetch):
 
 ```sh
-git -C $PROJECT fetch origin pull/<N>/head
 git -C $PROJECT show <head_sha>:<path>
 ```
+
+If that commit isn't there (the PR moved on since the run started), stop, and say so: the next
+run reviews the new head.
 
 ## Step 3: Learn the project's rules
 

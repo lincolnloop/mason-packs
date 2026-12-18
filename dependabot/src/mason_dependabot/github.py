@@ -43,6 +43,169 @@ STOPPED_KEPT = timedelta(days=400)
 UPGRADE_WORKFLOWS = ('dependency-upgrades', 'dependency-major-upgrades')
 
 
+# A package's name, as a search term: never a search qualifier (`repo:`), which would widen a
+# search past the project's repository.
+PACKAGE_NAME = re.compile(r'^@?[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?$')
+WORK_FIELDS = 'number,title,state,url,createdAt,updatedAt'
+COMMIT = re.compile(r'^[0-9a-f]{7,40}$')
+
+
+def open_prs(
+    repo: str, limit: int, now: datetime, run_gh: Callable[..., str] | None = None
+) -> dict[str, Any]:
+    """The project's open pull requests that mason's workflows opened (they carry the
+    `automation` label), and whether they are at the project's limit (`limits.open_agent_prs`):
+    a workflow that opens one waits while they are. Each says how many days since it was last
+    updated, so a stale one can be replaced."""
+    run_gh = run_gh or api.gh
+    listed = json.loads(
+        run_gh(
+            'pr',
+            'list',
+            '--repo',
+            repo,
+            '--label',
+            'automation',
+            '--state',
+            'open',
+            '--limit',
+            '100',
+            '--json',
+            'number,title,url,headRefName,isDraft,createdAt,updatedAt',
+        )  # fmt: skip
+        or '[]'
+    )
+    found = [
+        {
+            'number': pr['number'],
+            'title': pr['title'],
+            'url': pr['url'],
+            'branch': pr['headRefName'],
+            'draft': bool(pr.get('isDraft')),
+            'created_at': pr.get('createdAt'),
+            'updated_at': pr.get('updatedAt'),
+            'days_since_update': _days_since(pr.get('updatedAt'), now),
+        }
+        for pr in listed
+    ]
+    return {'limit': limit, 'at_limit': len(found) >= limit, 'open': found}
+
+
+def tracked_work(
+    repo: str,
+    package: str,
+    now: datetime,
+    before: str | None = None,
+    run_gh: Callable[..., str] | None = None,
+) -> list[dict[str, Any]]:
+    """The issues and pull requests in the project's repository that mention a package, newest
+    first; with `before` (a date), only those opened before it. Each says how many days since it
+    was last updated, so a stalled upgrade isn't described as new work. ValueError for a name
+    that isn't a package's, or a date that isn't one."""
+    if not PACKAGE_NAME.fullmatch(package):
+        raise ValueError(f'{package!r} is not a package name')
+    search = package
+    if before is not None:
+        search += f' created:<{datetime.strptime(before, "%Y-%m-%d").date().isoformat()}'
+    run_gh = run_gh or api.gh
+    found = []
+    for kind, command in (('issue', 'issue'), ('pull_request', 'pr')):
+        listed = json.loads(
+            run_gh(
+                command,
+                'list',
+                '--repo',
+                repo,
+                '--search',
+                search,
+                '--state',
+                'all',
+                '--limit',
+                '50',
+                '--json',
+                WORK_FIELDS,
+            )  # fmt: skip
+            or '[]'
+        )
+        for item in listed:
+            updated = datetime.fromisoformat(item['updatedAt'].replace('Z', '+00:00'))
+            found.append(
+                {
+                    'kind': kind,
+                    'number': item['number'],
+                    'title': item['title'],
+                    'state': item['state'].lower(),
+                    'url': item['url'],
+                    'created_at': item['createdAt'],
+                    'updated_at': item['updatedAt'],
+                    'days_since_update': max(0, (now - updated).days),
+                }
+            )
+    return sorted(found, key=lambda item: item['updated_at'], reverse=True)
+
+
+def pr_commits(
+    repo: str, number: int, after: str | None = None, run_gh: Callable[..., str] | None = None
+) -> list[dict[str, Any]]:
+    """The commits of a pull request mason opened, oldest first, with what each changed; with
+    `after` (the head the workflow pushed, `change.head_sha`), only the ones pushed after it: the
+    edits people made before merging. ValueError for a number or commit that isn't one, a pull
+    request without the `automation` label, or `after` not among its commits."""
+    if number < 1:
+        raise ValueError(f'#{number} is not a pull request number')
+    if after is not None and not COMMIT.fullmatch(after):
+        raise ValueError(f'{after!r} is not a commit')
+    run_gh = run_gh or api.gh
+    data = json.loads(
+        run_gh('pr', 'view', str(number), '--repo', repo, '--json', 'commits,labels') or '{}'
+    )
+    if 'automation' not in {label.get('name') for label in data.get('labels') or []}:
+        raise ValueError(f'#{number} is not a pull request mason opened (no `automation` label)')
+    commits = data.get('commits') or []
+    if after is not None:
+        shas = [c['oid'] for c in commits]
+        at = next((i for i, sha in enumerate(shas) if sha.startswith(after)), None)
+        if at is None:
+            raise ValueError(f"{after} is not one of #{number}'s commits")
+        commits = commits[at + 1 :]
+    found = []
+    for commit in commits:
+        detail = json.loads(run_gh('api', f'repos/{repo}/commits/{commit["oid"]}') or '{}')
+        found.append(
+            {
+                'sha': commit['oid'],
+                'authored_at': commit.get('authoredDate'),
+                'author': ', '.join(
+                    a.get('login') or a.get('name', '') for a in commit.get('authors') or []
+                ),
+                'message': commit.get('messageHeadline', ''),
+                'files': [
+                    {'path': f['filename'], 'patch': f.get('patch', '')}
+                    for f in detail.get('files') or []
+                ],
+            }
+        )
+    return found
+
+
+ASSESSMENT = 'dependency-assessment'
+
+
+def continued_month(store: str, month: str) -> tuple[str, str] | None:
+    """When an assessment of `month` (YYYY-MM) starts the month, the earlier month it carries on
+    from and that month's issue: read from mason's store, which recorded where it published each
+    one, not by searching GitHub. None when the month already has an assessment, or the last
+    earlier one has no issue."""
+    if api.stored_result(store, ASSESSMENT, month) is not None:
+        return None
+    earlier = [r for r in api.stored_results(store, ASSESSMENT) if r.key < month]
+    if not earlier:
+        return None
+    last = max(earlier, key=lambda r: r.key)
+    issues = last.published_to('issue')
+    return (last.key, issues[-1]) if issues else None
+
+
 def hand_upgrades(
     repo: str, findings: list[dict[str, Any]], run_gh: Callable[..., str] | None = None
 ) -> dict[str, str]:
@@ -273,3 +436,9 @@ def fetch_json(url: str) -> Any:
     )
     with urllib.request.urlopen(request, timeout=20) as response:
         return json.load(response)
+
+
+def _days_since(when: str | None, now: datetime) -> int | None:
+    if not when:
+        return None
+    return max(0, (now - datetime.fromisoformat(when.replace('Z', '+00:00'))).days)

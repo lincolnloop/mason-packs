@@ -293,6 +293,55 @@ def closed_alerts(
     }
 
 
+def release_line(version: str) -> str:
+    """The release line a version is in: its first two release numbers (Django `5.1`, `0.10`),
+    the line a project patches until it ends. ValueError when it isn't a version."""
+    return '.'.join(str(part) for part in (release(version) + (0,))[:2])
+
+
+def release_lines(alerts: list[dict[str, Any]], state: list[Installed]) -> list[dict[str, Any]]:
+    """For each open alert, whether the vulnerable copies of its package are on an end-of-life
+    line: one the advisory patched in no version, though it patched others (method.md). Each
+    vulnerable copy's line, and the advisory's patched versions in that line; `eol` is True when
+    a vulnerable copy's line has none, False when every one has, and None when a version can't be
+    ordered. An advisory with no patched version at all is `no_fix`, not end-of-life."""
+    installed = _versions(state)
+    found = []
+    for alert in alerts:
+        dependency = alert['dependency']
+        ecosystem = dependency['package']['ecosystem']
+        package = normalise(ecosystem, dependency['package']['name'])
+        vulnerable = alert['security_vulnerability']['vulnerable_version_range']
+        entries = (alert.get('security_advisory') or {}).get('vulnerabilities') or []
+        patched = sorted(
+            {
+                str(entry['first_patched_version']['identifier'])
+                for entry in entries
+                if (entry.get('first_patched_version') or {}).get('identifier')
+                and normalise(ecosystem, (entry.get('package') or {}).get('name', '')) == package
+            }
+        )
+        summary: dict[str, Any] = {
+            **alert_summary(alert),
+            'manifest': dependency['manifest_path'],
+            'patched': patched,
+            'no_fix': not patched,
+        }
+        copies: list[dict[str, Any]] = []
+        try:
+            for version in installed.get((ecosystem, package, dependency['manifest_path']), []):
+                if not in_range(version, vulnerable):
+                    continue
+                line = release_line(version)
+                in_line = [p for p in patched if release_line(p) == line]
+                copies.append({'version': version, 'line': line, 'patched_in_line': in_line})
+            eol: bool | None = bool(patched) and any(not c['patched_in_line'] for c in copies)
+        except ValueError:
+            eol = None
+        found.append({**summary, 'vulnerable': copies, 'eol': eol})
+    return sorted(found, key=lambda a: a['number'])
+
+
 def _versions(state: list[Installed]) -> dict[tuple[str, str, str], list[str]]:
     versions: dict[tuple[str, str, str], list[str]] = {}
     for item in state:

@@ -23,7 +23,7 @@ from . import assessment, cli, detect, outcomes, render, report, terms
 
 PACK = Pack(
     name='dependabot',
-    requires='>=0.10,<2',
+    requires='>=0.11,<2',
     skills=(
         'dependency-assessment',
         'dependency-upgrades',

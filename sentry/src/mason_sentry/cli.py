@@ -11,7 +11,7 @@ from typing import Any
 from artifacts import api
 from artifacts.api import PROJECT_HELP, Refused, project_dir, validate
 
-from . import investigation, render, sentry, sentry_outcomes
+from . import github, investigation, render, sentry, sentry_outcomes
 
 
 def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | None]]:
@@ -76,6 +76,18 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
         '--manifest', type=Path, required=True, help="the result's manifest: <run>/result.json"
     )
     cmd.add_argument('--category', help="the label to list it under, over the workflow's own")
+
+    cmd = commands.add_parser(
+        'sentry-open-prs',
+        help="the project's open pull requests mason opened, and whether they are at its limit",
+    )
+    cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
+    cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser('sentry-pr-diff', help="what one of mason's fixes changed")
+    cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
+    cmd.add_argument('pr', type=int, help="the fix's pull request")
+    cmd.add_argument('-o', '--output', type=Path)
     return {
         'sentry-issues': _sentry_issues,
         'sentry-event': _sentry_event,
@@ -83,7 +95,34 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
         'collect-sentry-outcomes': _collect_sentry_outcomes,
         'render-sentry-retrospective': _render_sentry_retrospective,
         'render-investigation': _render_investigation,
+        'sentry-open-prs': _open_prs,
+        'sentry-pr-diff': _pr_diff,
     }
+
+
+def _settings(project: Path) -> dict[str, Any]:
+    try:
+        return api.project_settings(project)
+    except api.ConfigError as exc:
+        raise Refused(str(exc)) from exc
+
+
+def _open_prs(args: argparse.Namespace) -> str:
+    settings = _settings(args.project)
+    try:
+        found = github.open_prs(
+            settings['repo']['name'], settings['limits']['open_agent_prs'], datetime.now(UTC)
+        )
+    except (api.CollectError, ValueError, KeyError) as exc:
+        raise Refused(str(exc)) from exc
+    return json.dumps(found, indent=2) + '\n'
+
+
+def _pr_diff(args: argparse.Namespace) -> str:
+    try:
+        return github.pr_diff(_settings(args.project)['repo']['name'], args.pr)
+    except (api.CollectError, ValueError, KeyError) as exc:
+        raise Refused(str(exc)) from exc
 
 
 def _sentry_settings(project_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:

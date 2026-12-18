@@ -1,9 +1,9 @@
 ---
 name: dependency-retrospective
 description: 'This skill should be used when asked to "run the dependency retrospective", "review how the dependency upgrades are going", "check the upgrade outcomes", "are we keeping up with security alerts" or "find abandoned packages" in a project, interactively or unattended (from a scheduler or another agent). It is the outer loop over dependency-upgrades and dependency-major-upgrades: a script collects what happened to their upgrade PRs and the alerts over a period, and this skill judges it in three areas: whether alerts are fixed fast enough, whether the upgrade skills classified correctly, and which packages look stale or abandoned. It opens one report issue, and proposes changes to the upgrade skills as findings, which a person approves one by one for skill-changes to make.'
-version: 1.11.1
+version: 1.12.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the dependency retrospective for this project'
   mason-schedule: 'monthly day 3 06:00'
   mason-kind: 'report'
@@ -31,7 +31,11 @@ schema <name>` prints what each field of a schema means. Other skills named here
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
 printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. What this workflow reads from GitHub, it reads with this pack's commands
+(`mason collect-outcomes`, `mason dependency-pr-commits`). mason fetched the project before the
+run, and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option (`-o`, `--body-file`).
@@ -69,7 +73,7 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
    Release it in Step 6 on every path out, stops included.
 3. Start the run's record: `mason run-start $PROJECT dependency-retrospective`. `RUN` is
    the printed `dir`.
-4. Fetch the main branch, so reverts are visible: `git -C $PROJECT fetch origin <main_branch>`.
+4. Read reverts from `origin/<main_branch>`, which mason fetched before the run.
 
 ## Step 2: Choose the period
 
@@ -132,9 +136,10 @@ opened it; a finding about it names that skill:
 
 - **CI failed** (`ci.failed`): read the failing check's output. Was a package classified as
   easy that wasn't, or did a check that ran locally miss something CI caught?
-- **Edited before merge** (`edited`): list the PR's commits
-  (`gh pr view <N> --repo <repo.name> --json commits`), and read the ones after the change's
-  `head_sha` with `git -C $PROJECT show <sha>`. Read `comments` for why.
+- **Edited before merge** (`edited`): read what people pushed after the change's `head_sha`,
+  each commit with what it changed:
+  `mason dependency-pr-commits $PROJECT <N> --after <head_sha> -o $RUN/edits-<N>.json`. Read
+  `comments` for why.
 - **Closed without merging:** read `comments` for the reason.
 - **Reverted** (`reverts`): which package, and what had the upgrade PR said about it?
 

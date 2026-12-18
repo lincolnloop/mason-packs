@@ -15,16 +15,29 @@ file. mason's own `AGENTS.md` holds for everything here; what follows is what di
   documented format, not made with mason's code. mason's own code (how it renders a review,
   reads posts, posts a discussion, migrates the store) is mason's to test, not a pack's.
 - **Each pack reaches its own service** (mason's `docs/packs.md` §9.3). Settings name where a
-  secret is kept (`cmd:` or `env:`), never the secret; the pack's code fetches it with
-  `api.secret` when it calls the service, so it is never in the agent's session, and declares
-  `Pack.checks` so a run doesn't start without it. A skill declares no `mason-env`. GitHub is
-  mason's: the packs use it through `gh` and `api.gh`.
+  secret is kept (`cmd:`), never the secret; the pack's code fetches it with `api.secret` when
+  it calls the service, so it is never in the session's environment, and declares `Pack.checks`
+  so a run doesn't start without it. A skill declares no `mason-env`.
+- **GitHub is mason's to reach, and the pack's to read** (mason's `docs/security.md`). mason
+  holds the access; a pack's code reads what its workflows need with `api.gh`, as the project's
+  identity, in a command of its own that returns only what the skill needs (`dependency-open-prs`,
+  `sentry-pr-diff`), and works out what it can in code rather than leaving it to the agent. A
+  skill never runs `gh`, `git push` or `git fetch` (a session has no token, and they are
+  refused): it reads with its pack's commands, comments on or closes mason's own pull requests
+  with `mason pr`, and leaves pushing and publishing to mason, which fetches the project and a
+  pull request's head before the run, and checks the `automation` label a published issue or
+  pull request carries. What earlier runs published, it reads from mason's store
+  (`StoredResult.published_to`), not by searching GitHub.
+- **An unattended session runs only its pack's commands and mason's commands for a run**
+  (`api.SESSION_COMMANDS`): no other pack's, and none of the person's (`approve`, `publish`).
+  A skill that needs something else needs a command for it in its own pack.
+  `tests/test_packs.py` holds every skill to this.
 - **What a pack keeps for itself between runs** goes in its key/value store
   (`api.key_value_store`, `mason kv`): small records its code reads later, never documents
   or secrets. Anything a person reads is a result.
 - **A pack declares no dependencies** unless its code needs one beyond the standard library;
   ask before adding one. It never depends on mason: its `Pack.requires` says which mason it is
-  for, and equals its skills' `metadata.mason-requires`. From 0.10 that is `'>=0.10,<2'`: mason
+  for, and equals its skills' `metadata.mason-requires`. From 0.11 that is `'>=0.11,<2'`: mason
   only adds to what packs use until 2.0 (mason's `docs/packs.md` §9.2).
 - **A skill that changes bumps its `version`;** a skill that starts using a new mason command or
   field raises its `mason-requires` lower bound, and the pack's `requires` with it.

@@ -1,9 +1,9 @@
 ---
 name: sentry-errors
 description: 'This skill should be used when asked to "triage Sentry for production", "run the Sentry triage", "run the Sentry pass", "look at the unresolved errors" or "what is Sentry reporting" in a project, interactively or unattended (from a scheduler or another agent). It reads one environment''s unresolved Sentry issues through the API (without personal data), groups them by root cause, checks each group''s releases and history, looks for groups that share a cause, and records every group as a finding, with a verdict: fixable, needs analysis, or not ours. It keeps the triage as mason''s copy and publishes it as an issue. It changes no code: sentry-fixes fixes the findings a person approves, one by one.'
-version: 2.2.0
+version: 2.3.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the Sentry errors workflow for this project'
   mason-schedule: 'weekly mon 07:00'
   mason-kind: 'check'
@@ -32,7 +32,10 @@ schema <name>` prints what each field of a schema means. Other skills named here
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
 printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. This workflow reads nothing from GitHub. mason fetched the project before
+the run, and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option.

@@ -1,8 +1,8 @@
 """Read a project's errors from Sentry's REST API, keeping what a fix needs and no personal data.
 
 Authentication is a Sentry token, fetched by this code when it is needed from where
-`[sentry-errors] sentry_token` says it is kept (`cmd:secret-tool lookup service sentry`, or
-`env:SENTRY_AUTH_TOKEN`), so it is never in the agent's session (mason's docs/packs.md §9.3).
+`[sentry-errors] sentry_token` says it is kept (`cmd:secret-tool lookup service sentry`), so it
+is never in the session's environment (mason's docs/security.md).
 Every endpoint used here accepts `event:read`, and nothing more is needed: a personal auth token
 with that scope, or an internal integration with read access to issues and events. Organization
 auth tokens are for CI, and Sentry doesn't document them as reaching these endpoints. Everything

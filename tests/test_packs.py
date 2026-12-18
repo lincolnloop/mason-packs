@@ -3,6 +3,7 @@ mason's API, it is declared where mason finds it, its skills follow mason's rule
 skills, and mason loads it. Nothing here reaches into mason: what mason makes of a pack is read
 from the `mason` command (mason's docs/packs.md §8)."""
 
+import argparse
 import ast
 import json
 import os
@@ -16,7 +17,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from artifacts.api import Pack, validate
+from artifacts.api import SESSION_COMMANDS, Pack, validate
 
 from . import HOME
 
@@ -132,7 +133,7 @@ class MasonTests(unittest.TestCase):
                 project = f'example-org/{directory.name}'
                 settings = HOME / 'config' / 'mason' / 'projects' / f'{project}.toml'
                 settings.parent.mkdir(parents=True, exist_ok=True)
-                settings.write_text(f'version = 1\n{text}', encoding='utf-8')
+                settings.write_text(f'version = 2\n{text}', encoding='utf-8')
                 self.addCleanup(settings.unlink)
                 repo = Path(tmp)
                 git(repo, 'init', '-q', '-b', 'main')
@@ -161,15 +162,48 @@ class SkillTests(unittest.TestCase):
                 with self.subTest(skill=path.parent.name, refers_to=name):
                     self.assertTrue(name in masons or (pack / name).is_dir())
 
-    def test_gh_takes_the_repository_and_mason_the_project(self) -> None:
+    def test_github_only_through_mason(self) -> None:
+        # A session has no GitHub token, and gh and git's network commands are refused (mason's
+        # docs/security.md): a skill reads with its pack's commands, and mason fetches, pushes and
+        # publishes. Only a line saying so may name them.
+        direct = re.compile(r'(?<!mason )\bgh (issue|pr|api|label|repo|search|release|run)\b')
+        network = re.compile(r'\bgit (-C \S+ )?(push|fetch|pull|clone|ls-remote)\b')
         for path in SKILLS:
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                said = 'refused' in line or "mason's to reach" in line
                 with self.subTest(skill=path.parent.name, line=number):
-                    if re.search(r'\bgh (issue|pr|api|label|repo)\b', line):
-                        self.assertNotIn('--project', line)
+                    if not said:
+                        self.assertIsNone(direct.search(line), line)
+                        self.assertIsNone(network.search(line), line)
                     # mason's commands take --project: --repo, its old name, is gone in 0.10.
-                    if re.search(r'\bmason (publish|results|approve|dismiss|run|kv)\b', line):
+                    if re.search(r'\bmason (publish|results|approve|dismiss|run|kv|pr)\b', line):
                         self.assertNotIn('--repo', line)
+
+    def test_a_skill_runs_only_the_mason_commands_its_session_may(self) -> None:
+        # An unattended session may run its own pack's commands and mason's commands for a run
+        # (`api.SESSION_COMMANDS`), and no others: not another pack's, nor the person's.
+        # `mason publish` is run only once a person has confirmed, interactively.
+        person = ('publish',)
+        for pack_dir in PACKS:
+            pack = declared()[pack_dir.name]
+            own = (
+                sorted(pack.commands(argparse.ArgumentParser().add_subparsers()))
+                if pack.commands
+                else []
+            )
+            allowed = (*SESSION_COMMANDS, *own, *person)
+            for path in sorted(pack_dir.glob('skills/*/SKILL.md')):
+                text = path.read_text(encoding='utf-8')
+                for block in re.findall(r'^```sh\n(.*?)^```$', text, re.DOTALL | re.MULTILINE):
+                    for line in block.splitlines():
+                        command = line.strip().split('&& ')[-1]
+                        if not command.startswith('mason '):
+                            continue
+                        with self.subTest(skill=path.parent.name, line=command):
+                            self.assertTrue(
+                                any(command.startswith(f'mason {name} ') for name in allowed),
+                                command,
+                            )
 
     def test_every_mason_command_a_skill_runs_exists(self) -> None:
         usage = mason('--help').stdout

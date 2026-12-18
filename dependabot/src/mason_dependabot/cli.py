@@ -94,8 +94,12 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
     cmd.add_argument('assessment', type=Path)
     cmd.add_argument('--run', type=Path, required=True, help="the run's run.json")
     cmd.add_argument('--findings', type=Path, nargs='*', default=[], help='the findings files')
-    cmd.add_argument('--previous-issue', help="the previous month's issue URL, for a new month")
     cmd.add_argument('--title', action='store_true', help='print only the title')
+    cmd.add_argument(
+        '--continues',
+        action='store_true',
+        help="print only the earlier month this one continues, for result.json's `continues`",
+    )
     cmd.add_argument('-o', '--output', type=Path)
 
     cmd = commands.add_parser(
@@ -145,6 +149,40 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
         cmd.add_argument('--npm', action='append', default=[], help='glob of npm lockfiles')
         cmd.add_argument('-o', '--output', type=Path)
 
+    cmd = commands.add_parser(
+        'dependency-open-prs',
+        help="the project's open pull requests mason opened, and whether they are at its limit",
+    )
+    cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
+    cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser(
+        'dependency-tracked-work', help='the issues and pull requests that mention a package'
+    )
+    cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
+    cmd.add_argument('package', help="the package's name")
+    cmd.add_argument('--before', help='only those opened before this date (YYYY-MM-DD)')
+    cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser(
+        'dependency-pr-commits', help="a pull request's commits, and what each changed"
+    )
+    cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
+    cmd.add_argument('pr', type=int, help='the pull request')
+    cmd.add_argument('--after', help="only those after this commit: the change's head_sha")
+    cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser(
+        'release-lines',
+        help="whether each open alert's vulnerable copies are on an end-of-life release line",
+    )
+    cmd.add_argument('--repo', type=Path, default=Path('.'))
+    cmd.add_argument('--ref', required=True, help='the revision installed, e.g. origin/main')
+    cmd.add_argument('--alerts', type=Path, required=True, help='`mason alerts` output')
+    cmd.add_argument('--pip', action='append', default=[], help='glob of compiled requirements')
+    cmd.add_argument('--npm', action='append', default=[], help='glob of npm lockfiles')
+    cmd.add_argument('-o', '--output', type=Path)
+
     return {
         'render-stopped': _render_stopped,
         'alerts': _alerts,
@@ -159,6 +197,10 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
         'hand-upgrades': _hand_upgrades,
         'deps-diff': _deps_diff,
         'alerts-closed': _alerts_closed,
+        'release-lines': _release_lines,
+        'dependency-open-prs': _open_prs,
+        'dependency-tracked-work': _tracked_work,
+        'dependency-pr-commits': _pr_commits,
     }
 
 
@@ -371,12 +413,19 @@ def _render_assessment(args: argparse.Namespace) -> str:
     if args.title:
         return render.assessment_title(data) + '\n'
     (record,) = api.load_artifacts(args.run, schema='run/1')
+    store = record.get('mason_project') or record['project']
+    try:
+        continued = github.continued_month(store, data['assessed_at'][:7])
+    except api.ResultError as exc:
+        raise Refused(str(exc)) from exc
+    if args.continues:
+        return (continued[0] if continued else '') + '\n'
     findings = [f for path in args.findings for f in api.load_artifacts(path, schema='finding/2')]
     missing = set(data['findings']) - {f['id'] for f in findings}
     if missing:
         raise Refused(f'the assessment names findings not given: {", ".join(sorted(missing))}')
     try:
-        return render.assessment_body(data, findings, record, args.previous_issue)
+        return render.assessment_body(data, findings, record, continued and continued[1])
     except ValueError as exc:
         raise Refused(str(exc)) from exc
 
@@ -448,6 +497,54 @@ def _alerts_closed(args: argparse.Namespace) -> str:
     except KeyError as exc:
         raise Refused(f'{args.alerts}: an alert is missing {exc}') from exc
     return json.dumps(result, indent=2) + '\n'
+
+
+def _settings(project: Path) -> dict[str, Any]:
+    try:
+        return api.project_settings(project)
+    except api.ConfigError as exc:
+        raise Refused(str(exc)) from exc
+
+
+def _open_prs(args: argparse.Namespace) -> str:
+    settings = _settings(args.project)
+    try:
+        found = github.open_prs(
+            settings['repo']['name'], settings['limits']['open_agent_prs'], datetime.now(UTC)
+        )
+    except (api.CollectError, ValueError, KeyError) as exc:
+        raise Refused(str(exc)) from exc
+    return json.dumps(found, indent=2) + '\n'
+
+
+def _tracked_work(args: argparse.Namespace) -> str:
+    repo = _settings(args.project)['repo']['name']
+    try:
+        found = github.tracked_work(repo, args.package, datetime.now(UTC), args.before)
+    except (api.CollectError, ValueError, KeyError) as exc:
+        raise Refused(str(exc)) from exc
+    return json.dumps(found, indent=2) + '\n'
+
+
+def _pr_commits(args: argparse.Namespace) -> str:
+    repo = _settings(args.project)['repo']['name']
+    try:
+        found = github.pr_commits(repo, args.pr, args.after)
+    except (api.CollectError, ValueError, KeyError) as exc:
+        raise Refused(str(exc)) from exc
+    return json.dumps(found, indent=2) + '\n'
+
+
+def _release_lines(args: argparse.Namespace) -> str:
+    _need_globs(args)
+    try:
+        alerts = deps.load_alerts(api.read_input(args.alerts))
+        found = deps.release_lines(alerts, _state(args, args.ref))
+    except (ValueError, TypeError) as exc:
+        raise Refused(f'{args.alerts}: {exc}') from exc
+    except KeyError as exc:
+        raise Refused(f'{args.alerts}: an alert is missing {exc}') from exc
+    return json.dumps(found, indent=2) + '\n'
 
 
 def _need_globs(args: argparse.Namespace) -> None:

@@ -140,7 +140,7 @@ class DetectTests(unittest.TestCase):
     def test_a_setting_wins_and_an_empty_list_turns_detection_off(self) -> None:
         path = settings_file('owner/repo')
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('version = 1\n[dependency-upgrades]\nnpm_projects = []\n')
+        path.write_text('version = 2\n[dependency-upgrades]\nnpm_projects = []\n')
         self.addCleanup(path.unlink)
         upgrades = project_settings(self.repo, 'dependency-upgrades')['dependency-upgrades']
         self.assertEqual(upgrades['npm_projects'], [])

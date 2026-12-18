@@ -200,6 +200,89 @@ class RepoTests(unittest.TestCase):
         result = deps.closed_alerts(alerts, base, self._state(deps.WORKTREE))
         self.assertNotIn(2, [a['number'] for a in result['closed']])
 
+    def test_release_lines(self) -> None:
+        def alert(number: int, ecosystem: str, name: str, manifest: str, vulnerable: str,
+                  patched: list[str | None]) -> dict:  # fmt: skip
+            return {
+                'number': number,
+                'state': 'open',
+                'dependency': {
+                    'package': {'ecosystem': ecosystem, 'name': name},
+                    'manifest_path': manifest,
+                },
+                'security_advisory': {
+                    'severity': 'high',
+                    'vulnerabilities': [
+                        {
+                            'package': {'ecosystem': ecosystem, 'name': name},
+                            'vulnerable_version_range': '<' + (fixed or '99'),
+                            'first_patched_version': fixed and {'identifier': fixed},
+                        }
+                        for fixed in patched
+                    ]
+                    + [  # another package's entry in the same advisory counts for nothing
+                        {
+                            'package': {'ecosystem': ecosystem, 'name': 'other'},
+                            'first_patched_version': {'identifier': '5.1.99'},
+                        }
+                    ],
+                },
+                'security_vulnerability': {'vulnerable_version_range': vulnerable},
+            }
+
+        base = 'requirements/base.txt'
+        lock = 'client/package-lock.json'
+        found = {
+            a['number']: a
+            for a in deps.release_lines(
+                [
+                    # Django 5.1.14, patched only in 5.2.x: an end-of-life line, not "fixed in".
+                    alert(1, 'pip', 'Django', base, '< 5.2.16', ['5.2.16', '6.0.2']),
+                    # Patched in its own line too.
+                    alert(2, 'pip', 'django', base, '< 5.1.15', ['5.1.15', '5.2.16']),
+                    # No patched version at all: no fix, which isn't end-of-life.
+                    alert(3, 'pip', 'pillow', base, '< 99', [None]),
+                    # One nested copy on an older line is enough: url > qs 6.16.0.
+                    alert(4, 'npm', 'qs', lock, '< 6.17.2', ['6.17.2']),
+                    # A version that can't be ordered decides nothing.
+                    alert(5, 'pip', 'requests', base, '~> 2.0', ['2.33.0']),
+                    # Installed outside the range: nothing vulnerable, nothing end-of-life.
+                    alert(6, 'pip', 'certifi', base, '< 2024.1.1', ['2024.1.1']),
+                ],
+                self._state('HEAD'),
+            )
+        }
+        self.assertEqual(found[1]['eol'], True)
+        self.assertEqual(found[1]['vulnerable'], [
+            {'version': '5.1.14', 'line': '5.1', 'patched_in_line': []},
+        ])  # fmt: skip
+        self.assertEqual(found[1]['patched'], ['5.2.16', '6.0.2'])
+        self.assertEqual(found[1]['package'], 'django')
+        self.assertEqual(found[2]['eol'], False)
+        self.assertEqual(found[2]['vulnerable'][0]['patched_in_line'], ['5.1.15'])
+        self.assertEqual((found[3]['eol'], found[3]['no_fix']), (False, True))
+        self.assertEqual(found[4]['eol'], True)
+        self.assertEqual([c['line'] for c in found[4]['vulnerable']], ['6.17', '6.16'])
+        self.assertIsNone(found[5]['eol'])
+        self.assertEqual((found[6]['eol'], found[6]['vulnerable']), (False, []))
+
+    def test_release_lines_command_refuses_damaged_alerts(self) -> None:
+        from . import MASON
+
+        bad = self.repo / 'alerts.json'
+        for text, said in (
+            ('[{"numb', 'not valid JSON'),
+            ('[{"number": 1, "state": "open"}]', 'an alert is missing'),
+        ):
+            bad.write_text(text)
+            result = subprocess.run(
+                [MASON, 'release-lines', '--repo', str(self.repo), '--ref', 'HEAD',
+                 '--alerts', str(bad), '--pip', 'requirements/*.txt'],
+                capture_output=True, text=True, check=False,
+            )  # fmt: skip
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(said, result.stderr)
+
     def test_load_alerts_flattens_slurped_pages(self) -> None:
         pages = json.dumps([[{'number': 1, 'state': 'open'}], [{'number': 2, 'state': 'fixed'}]])
         self.assertEqual([a['number'] for a in deps.load_alerts(pages)], [1])

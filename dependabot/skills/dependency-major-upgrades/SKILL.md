@@ -1,9 +1,9 @@
 ---
 name: dependency-major-upgrades
 description: 'This skill should be used when asked to "run the major dependency upgrades", "make the major upgrade I approved", "upgrade <package> off its end-of-life line" or "ship the approved dependency upgrade" in a project, interactively or unattended (from a scheduler or another agent). It takes the most urgent major upgrade a person has approved (a major bump or a move off an end-of-life line, which dependency-assessment raises for critical and high alerts), checks it still holds, makes the upgrade with the code changes it needs, and keeps the change, with package and alert tables derived from the lockfiles, for mason to open as one pull request. It never makes an upgrade nobody approved, and never merges.'
-version: 1.2.0
+version: 1.3.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the major dependency upgrades for this project'
   mason-schedule: 'daily 07:30'
   mason-kind: 'check'
@@ -37,7 +37,11 @@ schema <name>` prints what each field of a schema means. Other skills named here
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
 printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. What this workflow reads from GitHub, it reads with this pack's commands
+(`mason dependency-open-prs`). mason fetched the project before the run, checked the `automation`
+label the pull request carries, and pushes and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option.
@@ -61,7 +65,7 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
 |---|---|
 | Read the approved findings, the alerts, the release notes, the code and the git history | Unattended |
 | Write the change and its finding to the run directory | Unattended |
-| Commit the upgrade and the code changes it needs, push the branch, leave the change for mason to keep and publish as the PR | Unattended, for an approved finding: the PR is the hand-off |
+| Commit the upgrade and the code changes it needs to the run's branch, leave the change for mason to keep, push and publish as the PR | Unattended, for an approved finding: the PR is the hand-off |
 | Make an upgrade nobody approved, upgrade a second package, or change more than the upgrade needs | Never |
 | Dismiss a finding that no longer holds | Confirm first; unattended, deferred to the inbox |
 | Force a package past a parent's declared range (npm `overrides`, a pip constraint) | Confirm first |
@@ -76,8 +80,8 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
    it in Step 7 on every path out.
 3. `mason run-start $PROJECT dependency-major-upgrades`. `RUN` is the printed `dir`; `branch` is
    this run's branch. `produced_by.automation_sha` in `$RUN/run.json` goes in the finding.
-4. **Open-PR limit.** `gh pr list --repo <repo.name> --label automation --state open --json number,title`.
-   If the count is at `limits.open_agent_prs`, stop and say which PRs are waiting.
+4. **Open-PR limit.** `mason dependency-open-prs $PROJECT -o $RUN/open-prs.json`. If `at_limit`
+   is true, stop and say which PRs are waiting.
 
 ## Step 2: Take the approved finding
 
@@ -174,8 +178,9 @@ assessment wasn't published as an issue.
 ```sh
 mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings/<id>.json \
   --issue <the assessment issue's URL> -o $RUN/body.md
-git -C $RUN/worktree push -u origin HEAD
 ```
+
+Don't push: mason pushes the branch, as the project's identity, when it opens the pull request.
 
 Leave the change for mason to keep, as `$RUN/result.json` (`mason schema result`), where the key
 is the run's `id` without its `-dependency-major-upgrades` suffix:

@@ -1,9 +1,9 @@
 ---
 name: sentry-investigation
 description: 'This skill should be used when mason starts an investigation of a Sentry error ("Run the Sentry investigation for this project on the brief below"), usually from a finding the Sentry triage marked as needing analysis, or when asked to "investigate this Sentry error" or "find the cause of <error>" in a project, interactively or unattended. It investigates the project read-only, and keeps one document per error, under its fingerprint, with the cause, the evidence, what was ruled out, the verdict it recommends to the next triage, the fix when one is clear, and the next steps. It changes no code: the next sentry-errors run reads the document, and sentry-fixes fixes what a person approves.'
-version: 1.0.0
+version: 1.1.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the Sentry investigation for this project on {brief}'
   mason-inputs: 'brief'
   mason-produces: 'sentry-investigation/1'

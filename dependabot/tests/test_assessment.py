@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -242,6 +243,51 @@ class CliTests(unittest.TestCase):
         result = self.mason('render-assessment', data, '--run', run, '--findings', only_one)
         self.assertEqual(result.returncode, 1)
         self.assertIn('dependabot-2026-11-urllib3', result.stderr)
+
+    def stored(self, key: str, issue: str | None) -> None:
+        """An assessment in mason's store, as docs/workflows.md §7 lays it out: its meta, and
+        where it was published."""
+        path = Path(self.store) / 'example' / 'project' / 'dependency-assessment' / key
+        path.mkdir(parents=True)
+        saved = f'{key}-19T09:00:00Z'
+        (path / 'meta.json').write_text(json.dumps({'title': key, 'saved_at': saved}))
+        copies = [{'target': 'issue', 'where': issue, 'at': saved, 'version': saved}]
+        (path / 'published.json').write_text(json.dumps(copies if issue else []))
+
+    def render(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        data = self.write('assessment.json', build())
+        run = self.write('run.json', RUN_RECORD)
+        found = [self.write(f'f{i}.json', finding) for i, finding in enumerate(FINDINGS)]
+        return subprocess.run(
+            [MASON, 'render-assessment', data, '--run', run, '--findings', *found, *extra],
+            capture_output=True, text=True, check=False,
+            env=dict(os.environ, MASON_RESULTS_HOME=self.store),
+        )  # fmt: skip
+
+    def test_a_new_month_continues_the_last_from_mason_store(self) -> None:
+        # Read from where mason recorded publishing it, not by searching GitHub.
+        self.store = str(self.tmp / 'store')
+        self.assertEqual(self.render('--continues').stdout, '\n')  # the very first
+        self.assertNotIn('Continues', self.render().stdout)
+        self.stored('2026-09', 'https://github.com/example/project/issues/3')
+        self.stored('2026-10', 'https://github.com/example/project/issues/5')
+        self.assertEqual(self.render('--continues').stdout, '2026-10\n')
+        self.assertIn('Continues https://github.com/example/project/issues/5', self.render().stdout)
+        # A later run in the month continues nothing: the month's issue is open.
+        self.stored('2026-11', 'https://github.com/example/project/issues/7')
+        self.assertEqual(self.render('--continues').stdout, '\n')
+        self.assertNotIn('Continues', self.render().stdout)
+
+    def test_a_month_whose_last_was_never_published_continues_nothing(self) -> None:
+        self.store = str(self.tmp / 'store')
+        self.stored('2026-10', None)
+        self.assertEqual(self.render('--continues').stdout, '\n')
+
+    def test_an_unreadable_store_is_refused(self) -> None:
+        self.store = 'relative/store'
+        result = self.render('--continues')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('MASON_RESULTS_HOME', result.stderr)
 
     def test_comment_against_a_previous_assessment(self) -> None:
         before = self.write('before.json', build())

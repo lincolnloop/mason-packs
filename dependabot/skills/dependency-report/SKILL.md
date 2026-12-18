@@ -1,9 +1,9 @@
 ---
 name: dependency-report
 description: 'This skill should be used when asked to "run the dependency report", "write the monthly security report", "report the vulnerabilities fixed this month", "publish the dependency report for <month>" or "backfill the dependency reports", in a project, interactively or unattended (from a scheduler or another agent). A script counts one calendar month of the Dependabot alert history: vulnerabilities and alerts fixed, still open, and time to fix against targets, for the month and the year so far. This skill adds a plain-language account of what is still open and the plan for it, keeps the report as mason''s copy, and publishes it where the project''s settings say (by default a new post in its Discussions), for the people the project answers to.'
-version: 1.12.1
+version: 1.13.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the dependency report for this project'
   mason-schedule: 'monthly day 2 06:00'
   mason-kind: 'report'
@@ -33,7 +33,11 @@ schema <name>` prints what each field of a schema means. Other skills named here
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
 printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. What this workflow reads from GitHub, it reads with this pack's commands
+(`mason collect-report`, `mason dependency-tracked-work`). mason fetched the project before the
+run, and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option (`-o`, `--body-file`).
@@ -112,8 +116,8 @@ would make the month look better than it was. So:
    kept results has none: work from the project's records alone. Then check the cause against the project's own records as they
    stood at `period.until`:
    issues and PRs that mention the package and were opened before it
-   (`gh issue list --repo <repo.name> --search "<package> created:<<YYYY-MM-DD>" --state all`, and
-   the same for `gh pr list`), and the PRs that left it out of an upgrade. A PR merged or an
+   (`mason dependency-tracked-work $PROJECT <package> --before <period.until's date> -o
+   $RUN/tracked-<package>.json`), and the PRs that left it out of an upgrade. A PR merged or an
    issue closed after `period.until` was still open at the month's end: describe it that way.
    For work on a branch, date each commit by when it was written, its author date
    (`git log --format='%h %aI %s' <branch>`), not its commit date: a rebase gives every commit

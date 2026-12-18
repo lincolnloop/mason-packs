@@ -229,21 +229,26 @@ class ClientTests(unittest.TestCase):
         self.assertEqual((merged['first_release'], merged['substatus']), ('e441f1f', 'ongoing'))
 
     def test_the_token_is_fetched_where_the_settings_say(self) -> None:
-        settings = {
-            'sentry_url': 'https://sentry.example',
-            'sentry_org': 'example-org',
-            'sentry_project': 'example-app',
-            'sentry_token': 'env:MASON_SENTRY_TEST_TOKEN',
-        }
-        with self.assertRaisesRegex(
-            sentry.SentryError,
-            r'\[sentry-errors\] sentry_token\): MASON_SENTRY_TEST_TOKEN is not set',
-        ):
-            sentry.client_from_config(settings)
-        with mock.patch.dict('os.environ', {'MASON_SENTRY_TEST_TOKEN': 'not-a-real-token'}):
+        with tempfile.TemporaryDirectory() as tmp:
+            kept = Path(tmp) / 'sentry-token'
+            settings = {
+                'sentry_url': 'https://sentry.example',
+                'sentry_org': 'example-org',
+                'sentry_project': 'example-app',
+                'sentry_token': f'cmd:cat {kept}',
+            }
+            with self.assertRaisesRegex(
+                sentry.SentryError, r'\[sentry-errors\] sentry_token\): `cat` failed'
+            ):
+                sentry.client_from_config(settings)
+            kept.write_text('not-a-real-token\n', encoding='utf-8')
             self.assertEqual(sentry.token(settings), 'not-a-real-token')
             client = sentry.client_from_config(settings)
         self.assertEqual(client.base, 'https://sentry.example/api/0')
+        # Never from a variable: one in mason's environment would be in every session's.
+        with mock.patch.dict('os.environ', {'MASON_SENTRY_TEST_TOKEN': 'not-a-real-token'}):
+            with self.assertRaisesRegex(sentry.SentryError, 'env: is no longer read'):
+                sentry.token({**settings, 'sentry_token': 'env:MASON_SENTRY_TEST_TOKEN'})
         for broken in ('a-token-in-the-file', 'cmd:', 'env:not a name'):
             with self.subTest(reference=broken), self.assertRaises(sentry.SentryError):
                 sentry.token({**settings, 'sentry_token': broken})

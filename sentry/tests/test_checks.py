@@ -9,7 +9,6 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from mason_sentry import PACK, checks
 
@@ -67,17 +66,27 @@ class ChecksTests(unittest.TestCase):
             'sentry_org': 'example-org',
             'sentry_project': 'example-app',
             'sentry_url': self.url,
-            'sentry_token': 'env:MASON_SENTRY_TEST_TOKEN',
+            'sentry_token': f'cmd:cat {self.token_file}',
             **values,
         }
-        lines = ['version = 1', '[sentry-errors]', *(f'{k} = {json.dumps(v)}' for k, v in
+        lines = ['version = 2', '[sentry-errors]', *(f'{k} = {json.dumps(v)}' for k, v in
                                                        section.items() if v)]  # fmt: skip
         self.settings.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
+    @property
+    def token_file(self) -> Path:
+        """Where the test keeps the token: the settings name a command that prints it."""
+        return Path(self._tmp.name) / 'sentry-token'
+
+    def keep_token(self, token: str | None) -> None:
+        if token:
+            self.token_file.write_text(f'{token}\n', encoding='utf-8')
+        else:
+            self.token_file.unlink(missing_ok=True)
+
     def check(self, token: str | None = TOKEN) -> list[tuple[str, str]]:
-        env = {'MASON_SENTRY_TEST_TOKEN': token} if token else {}
-        with mock.patch.dict('os.environ', env):
-            return checks.checks(self.repo, PROJECT)
+        self.keep_token(token)
+        return checks.checks(self.repo, PROJECT)
 
     def test_the_pack_declares_its_checks(self) -> None:
         self.assertIs(PACK.checks, checks.checks)
@@ -105,7 +114,7 @@ class ChecksTests(unittest.TestCase):
         self.configure()
         ((status, detail),) = self.check(token=None)
         self.assertEqual(status, 'fail')
-        self.assertIn('MASON_SENTRY_TEST_TOKEN is not set', detail)
+        self.assertIn('`cat` failed with status 1', detail)
 
     def test_a_token_sentry_refuses(self) -> None:
         self.configure()
@@ -133,12 +142,12 @@ class ChecksTests(unittest.TestCase):
         self.configure()
         out = Path(self._tmp.name) / 'issues.json'
         args = ('sentry-issues', str(self.repo), '--environment', 'production', '-o', str(out))
-        with mock.patch.dict('os.environ', {'MASON_SENTRY_TEST_TOKEN': TOKEN}):
-            found = mason(*args)
+        self.keep_token(TOKEN)
+        found = mason(*args)
         self.assertEqual(found.returncode, 0, found.stderr)
         self.assertEqual(json.loads(out.read_text())['issues'], [])
-        with mock.patch.dict('os.environ', {'MASON_SENTRY_TEST_TOKEN': ''}):
-            missing = mason(*args)
+        self.keep_token(None)
+        missing = mason(*args)
         self.assertEqual(missing.returncode, 1)
         self.assertIn('sentry_token', missing.stderr)
 

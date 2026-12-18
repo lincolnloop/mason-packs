@@ -1,9 +1,9 @@
 ---
 name: sentry-fixes
 description: 'This skill should be used when asked to "run the Sentry fixes", "fix the approved Sentry errors", "fix the Sentry finding I approved" or "ship the Sentry fix" in a project, interactively or unattended (from a scheduler or another agent). It takes the most valuable Sentry finding a person has approved (from the triage sentry-errors keeps in mason), checks it still holds, writes a test that reproduces the error, fixes the cause, and keeps the change, with a signal the retrospective checks (that the errors stop), for mason to open as one pull request that refers to the triage. It never fixes a finding nobody approved.'
-version: 1.2.0
+version: 1.3.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the Sentry fixes for this project'
   mason-schedule: 'daily 08:00'
   mason-kind: 'check'
@@ -33,7 +33,11 @@ schema <name>` prints what each field of a schema means. Other skills named here
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
 printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. What this workflow reads from GitHub, it reads with this pack's commands
+(`mason sentry-open-prs`). mason fetched the project before the run, checked the `automation`
+label the pull request carries, and pushes and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option.
@@ -60,7 +64,7 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
 |---|---|
 | Read the approved findings, the triage's events, the code and the git history | Unattended |
 | Write the change and its finding to the run directory | Unattended |
-| Commit a fix with its test, push the branch, leave the change for mason to keep and publish as the PR | Unattended, for an approved finding: the PR is the hand-off |
+| Commit a fix with its test to the run's branch, leave the change for mason to keep, push and publish as the PR | Unattended, for an approved finding: the PR is the hand-off |
 | Fix a finding nobody approved, or more than the approved finding describes | Never |
 | Dismiss a finding that no longer holds | Confirm first; unattended, deferred to the inbox |
 | Change anything in Sentry; merge the PR | Never |
@@ -73,8 +77,8 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
    on every path out.
 3. `mason run-start $PROJECT sentry-fixes`. `RUN` is the printed `dir`; `branch` is this run's
    branch. `produced_by.automation_sha` in `$RUN/run.json` goes in the finding you write.
-4. **Open-PR limit.** `gh pr list --repo <repo.name> --label automation --state open --json number,title`.
-   If the count is at `limits.open_agent_prs`, stop and say which PRs are waiting.
+4. **Open-PR limit.** `mason sentry-open-prs $PROJECT -o $RUN/open-prs.json`. If `at_limit` is
+   true, stop and say which PRs are waiting.
 
 ## Step 2: Take the approved finding
 
@@ -124,8 +128,8 @@ End the run `nothing_to_do`.
 2. Make a worktree from the main branch on the run's `branch`. Never work in a checkout a
    developer is using. Create it with git hooks off, since a developer's `post-checkout` hook is
    for their checkouts; commits later in the run do run the project's hooks:
+   mason fetched the project before the run, so `origin/<main_branch>` is current:
    ```sh
-   git -C $PROJECT fetch origin <main_branch>
    git -C $PROJECT -c core.hooksPath=/dev/null worktree add -b <branch> $RUN/worktree origin/<main_branch>
    ```
    Copy each file in `verify.worktree_copy` from `$PROJECT` into the worktree yourself (`cp`,
@@ -168,8 +172,9 @@ published as an issue.
 ```sh
 mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings/<id>.json \
   --issue <the triage issue's URL> -o $RUN/body.md
-git -C $RUN/worktree push -u origin HEAD
 ```
+
+Don't push: mason pushes the branch, as the project's identity, when it opens the pull request.
 
 Leave the change for mason to keep, as `$RUN/result.json` (`mason schema result`), where the key
 is the run's `id` without its `-sentry-fixes` suffix:

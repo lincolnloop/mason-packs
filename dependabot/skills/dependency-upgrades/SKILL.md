@@ -1,9 +1,9 @@
 ---
 name: dependency-upgrades
-description: 'This skill should be used when asked to "run the dependency upgrades", "do the Dependabot pass", "apply the easy security upgrades" or "ship the easy dependency fixes" in a project, interactively or unattended (from a scheduler or another agent). It reads the latest dependency assessment (written by dependency-assessment, from mason''s store), lists any alerts opened since it was made as awaiting assessment, applies the easy upgrades one commit per package, pushes the branch, and keeps the change, whose package and alert tables are derived from the lockfiles, for mason to open as one pull request. It never merges: the PR is the hand-off to whoever does.'
-version: 3.9.1
+description: 'This skill should be used when asked to "run the dependency upgrades", "do the Dependabot pass", "apply the easy security upgrades" or "ship the easy dependency fixes" in a project, interactively or unattended (from a scheduler or another agent). It reads the latest dependency assessment (written by dependency-assessment, from mason''s store), lists any alerts opened since it was made as awaiting assessment, applies the easy upgrades one commit per package on a branch, and keeps the change, whose package and alert tables are derived from the lockfiles, for mason to open as one pull request. It never merges: the PR is the hand-off to whoever does.'
+version: 3.10.0
 metadata:
-  mason-requires: '>=0.10,<2'
+  mason-requires: '>=0.11,<2'
   mason-task: 'Run the dependency upgrades for this project'
   mason-schedule: 'daily 07:00'
   mason-kind: 'check'
@@ -44,7 +44,12 @@ schema <name>` prints what each field of a schema means. Other skills named here
 beside this one: `../<name>/SKILL.md`. `$PROJECT` is the project root: the working directory when
 launched from the project, or the directory named in the request. `RUN` is the run directory,
 printed in Step 1.3. `<project>` is the `project` in `mason config`'s output: the project's name in
-mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository, for `gh`.
+mason, which mason's commands take as `--project`. `<repo.name>` is its GitHub repository.
+**GitHub is mason's to reach.** The session has no GitHub token, and `gh`, `git push` and `git
+fetch` are refused. What this workflow reads from GitHub, it reads with this pack's commands
+(`mason alerts`, `mason dependency-open-prs`); it comments on or closes its own pull requests with
+`mason pr`. mason fetched the project before the run, checked the `automation` label, and pushes
+and publishes what the run keeps.
 These are names for paths, not shell variables: write each path out in full in commands. Unattended,
 a command that uses or assigns a shell variable, or redirects output with `>`, is refused; every
 command here that saves a file does it with its own option (`-o`, `--body-file`).
@@ -71,7 +76,7 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
 |---|---|
 | Read the assessment, alerts, manifests and lockfiles; try bumps in the run's worktree | Unattended |
 | Write findings and the change to the run directory | Unattended |
-| Commit easy upgrades, push the branch, leave the change for mason to keep and publish as the PR | Unattended: the PR is the hand-off |
+| Commit easy upgrades to the run's branch, leave the change for mason to keep, push and publish as the PR | Unattended: the PR is the hand-off |
 | Comment on the open upgrade PR this run stopped for | Unattended: the run's record goes where people look |
 | Close a stale upgrade PR, to open a fresh one | Confirm first; unattended, deferred to the inbox |
 | Force a package past a parent's declared range (npm `overrides`, a pip constraint) | Confirm first |
@@ -107,15 +112,12 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
    ```
    `RUN` below is the printed `dir` (gitignored). `$RUN/run.json` is the record. Its
    `produced_by.automation_sha` goes in every finding.
-4. **The label.** `gh label list --repo <repo.name> --search automation` must show `automation`.
-   If it doesn't, ask before creating it:
-   `gh label create automation --repo <repo.name> --description 'Opened by an agent workflow'`.
-   Unattended: stop, because the open-PR limit counts PRs by this label.
-5. **One run, one PR; never update an open one.** Count the open agent PRs:
+4. **One run, one PR; never update an open one.** List the open PRs mason's workflows opened
+   (mason checked before the run that the project has the `automation` label they carry):
    ```sh
-   gh pr list --repo <repo.name> --label automation --state open --json number,title,headRefName,isDraft
+   mason dependency-open-prs $PROJECT -o $RUN/open-prs.json
    ```
-   If an open PR is already from this skill (head branch `dependency-upgrades-…`), this run
+   If an open PR is already from this skill (its `branch` is `dependency-upgrades-…`), this run
    never adds to that PR: a reviewer part-way through it wouldn't notice a new commit. **A
    critical fix doesn't wait for that review, though.** List the critical findings no open
    upgrade PR addresses yet:
@@ -129,39 +131,39 @@ report: `mason defer <RUN> --action '<what to do>' --reason '<why it needs a per
    ```sh
    mason alerts $PROJECT -o $RUN/alerts.json
    mason render-stopped $RUN/run.json --pr <N> --alerts $RUN/alerts.json -o $RUN/comment.md
-   gh pr comment <N> --repo <repo.name> --body-file $RUN/comment.md
+   mason pr comment <N> --project <project> --body-file $RUN/comment.md
    ```
-   Then go to Step 7. If the count is at `limits.open_agent_prs` (other workflows' PRs), stop
-   and say which PRs are waiting for a decision.
+   Then go to Step 7. If `at_limit` is true (other workflows' PRs), stop and say which PRs are
+   waiting for a decision.
 
-   **A stale upgrade PR is replaced, not waited on.** If that open PR has had no activity for
-   `limits.stale_after_days` days, its alerts have probably moved on, and a fresh PR from the
+   **A stale upgrade PR is replaced, not waited on.** If that open PR's `days_since_update` is
+   at least `limits.stale_after_days`, its alerts have probably moved on, and a fresh PR from the
    current assessment serves the reviewer better than rebasing it. Closing it is *confirm
    first*:
    - Interactive: ask. Once confirmed, close it pointing at what follows, then carry on as if no
      PR were open:
-     `gh pr close <N> --repo <repo.name> --comment 'Stale: replaced by a fresh upgrade PR from the current alerts.'`
+     `mason pr close <N> --project <project> --comment 'Stale: replaced by a fresh upgrade PR from the current alerts.'`
    - Unattended: leave the stopped comment as above, and defer the close to the developer's
      inbox, so the next run after they approve it opens the fresh PR:
-     `mason defer $RUN --action 'Close stale upgrade PR #<N>' --reason 'no activity in <days> days; the next run opens a fresh one' --command "gh pr close <N> --repo <repo.name> --comment 'Stale: replaced by a fresh upgrade PR from the current alerts.'"`
-6. **Where the tests run.** If `verify.exclusive` is false, run them locally (Step 4). If it is
+     `mason defer $RUN --action 'Close stale upgrade PR #<N>' --reason 'no activity in <days> days; the next run opens a fresh one' --command "mason pr close <N> --project <project> --comment 'Stale: replaced by a fresh upgrade PR from the current alerts.'"`
+5. **Where the tests run.** If `verify.exclusive` is false, run them locally (Step 4). If it is
    true:
    - Interactive: ask the person to confirm that no other session is running this project's
      tests, giving `verify.reason`. If they can't, treat it as unattended.
    - Unattended: don't run the tests locally. If `verify.ci` is true, CI runs them on the PR.
      Otherwise they can't run anywhere, and the PR is opened as a draft (Step 6).
-7. Create a worktree from the main branch, on the printed `branch`. Never work in a checkout a
+6. Create a worktree from the main branch, on the printed `branch`. Never work in a checkout a
    developer is using. Create it with git hooks off: a developer's `post-checkout` hook (port
    allocation, copying files) is for their checkouts, and one that fails would make this step
    fail too. Commits later in the run do run the project's hooks.
+   mason fetched the project before the run, so `origin/<main_branch>` is current:
    ```sh
-   git -C $PROJECT fetch origin <main_branch>
    git -C $PROJECT -c core.hooksPath=/dev/null worktree add -b <branch> $RUN/worktree origin/<main_branch>
    ```
    Copy each file in `verify.worktree_copy` from `$PROJECT` into the worktree yourself (`cp`,
    never a link). From here on, every command runs in `$RUN/worktree`, and `change.branch` is
    this branch.
-8. **Check the tools run, before changing anything.** A broken environment otherwise shows up
+7. **Check the tools run, before changing anything.** A broken environment otherwise shows up
    halfway through, or not at all.
    - **pip:** mark every `pip_sources` file as changed and run `pip_compile`, so every compiled
      file is rebuilt:
@@ -265,7 +267,7 @@ PR, report (Step 7), and end.
   classification.
 - Commit as `Upgrade <package> to <version>`. One bump can move another flagged package for
   free; the derived tables in Step 5 will show it, so don't make a redundant commit.
-- The commit runs the project's hooks. If the hook can't start (Step 1.8), run the same hooks
+- The commit runs the project's hooks. If the hook can't start (Step 1.7), run the same hooks
   yourself on the changed files (`pre-commit run --files <files>`, with the project's pinned
   `pre-commit` from `$RUN/tools`), and commit with `--no-verify` only once they pass. Never skip
   them.
@@ -278,7 +280,7 @@ run here.
 
 Then the tests: each command in `verify`. If `verify` isn't configured, take the project's test
 command from its `AGENTS.md` (or its README or Makefile), and say in that check's `note` that it
-was chosen this way, not configured. Run them here, or not, as decided in Step 1.6.
+was chosen this way, not configured. Run them here, or not, as decided in Step 1.5.
 
 **Tests in containers (docker compose).** A run's tests must not use the developer's containers,
 volumes or database. A worktree isn't enough to keep them apart:
@@ -342,8 +344,9 @@ PR merges.
 ```sh
 mason render-change $RUN/change.json --run $RUN/run.json --findings <dependency findings> \
   --not-in-this-pr <every other finding> -o $RUN/body.md
-git push -u origin HEAD
 ```
+
+Don't push: mason pushes the branch, as the project's identity, when it opens the pull request.
 
 Leave the change for mason to keep, as `$RUN/result.json` (`mason schema result`), where the key
 is the run's `id` without its `-dependency-upgrades` suffix:

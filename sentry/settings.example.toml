@@ -8,9 +8,9 @@
 # Can't be detected: the Sentry organisation and project slugs.
 sentry_org = 'example-org'
 sentry_project = 'example-app'
-# Where the Sentry token is kept, never the token: a personal auth token with the event:read
-# scope, fetched by the pack's commands when they call Sentry. 'env:SENTRY_AUTH_TOKEN' reads it
-# from the environment instead, where the agent's session can read it too: prefer the keyring.
+# Where the Sentry token is kept, never the token: 'cmd:<a command that prints it>'. A personal
+# auth token with the event:read scope, fetched by the pack's commands when they call Sentry, so
+# it is never in the session's environment. A variable (env:) is not read: it would be.
 sentry_token = 'cmd:secret-tool lookup service sentry'
 # For self-hosted Sentry, or a regional host such as https://de.sentry.io.
 sentry_url = 'https://sentry.io'

@@ -325,7 +325,7 @@ class CliTests(unittest.TestCase):
             subprocess.run(command, cwd=self.tmp, check=True)
         self.settings = settings_file('example/project')
         self.settings.parent.mkdir(parents=True, exist_ok=True)
-        self.settings.write_text("version = 1\n\n[repo]\nmain_branch = 'main'\n", encoding='utf-8')
+        self.settings.write_text("version = 2\n\n[repo]\nmain_branch = 'main'\n", encoding='utf-8')
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
