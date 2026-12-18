@@ -12,22 +12,17 @@ members = [
 
 [[package]]
 name = "mason"
-version = "0.11.0.dev0"
-source = { editable = "../mason" }
-
-[package.metadata]
-
-[package.metadata.requires-dev]
-dev = [{ name = "mason-example-pack", editable = "../mason/tests/pack" }]
+version = "0.11.0"
+source = { git = "https://github.com/lincolnloop/mason?tag=v0.11.0#b21c0f45d0eab4943557e35caca4905faf329047" }
 
 [[package]]
 name = "mason-code-review"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "code-review" }
 
 [[package]]
 name = "mason-dependabot"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "dependabot" }
 
 [[package]]
@@ -47,7 +42,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "mason", editable = "../mason" },
+    { name = "mason", git = "https://github.com/lincolnloop/mason?tag=v0.11.0" },
     { name = "mason-code-review", editable = "code-review" },
     { name = "mason-dependabot", editable = "dependabot" },
     { name = "mason-sentry", editable = "sentry" },
@@ -55,5 +50,5 @@ dev = [
 
 [[package]]
 name = "mason-sentry"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "sentry" }

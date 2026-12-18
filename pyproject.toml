@@ -19,8 +19,7 @@ package = false
 members = ['dependabot', 'sentry', 'code-review']
 
 [tool.uv.sources]
-# Developed against mason's checkout beside this one until 0.11 is tagged; then pin the tag.
-mason = { path = '../mason', editable = true }
+mason = { git = 'https://github.com/lincolnloop/mason', tag = 'v0.11.0' }
 mason-dependabot = { workspace = true }
 mason-sentry = { workspace = true }
 mason-code-review = { workspace = true }
