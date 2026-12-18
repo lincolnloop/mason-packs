@@ -205,6 +205,15 @@ class SkillTests(unittest.TestCase):
                                 command,
                             )
 
+    def test_no_skill_asks_for_a_script(self) -> None:
+        # An unattended session runs no interpreter or JSON tool of its own: what a skill would
+        # script is a command of its pack's (mason's docs/security.md).
+        script = re.compile(r'python3? -c|\bjq\b|with a script|\bnode -e\b')
+        for path in SKILLS:
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                with self.subTest(skill=path.parent.name, line=number):
+                    self.assertIsNone(script.search(line), line)
+
     def test_every_mason_command_a_skill_runs_exists(self) -> None:
         usage = mason('--help').stdout
         commands = set(re.search(r'\{([^}]*)\}', usage).group(1).split(','))  # type: ignore[union-attr]

@@ -1,7 +1,7 @@
 ---
 name: dependency-major-upgrades
 description: 'This skill should be used when asked to "run the major dependency upgrades", "make the major upgrade I approved", "upgrade <package> off its end-of-life line" or "ship the approved dependency upgrade" in a project, interactively or unattended (from a scheduler or another agent). It takes the most urgent major upgrade a person has approved (a major bump or a move off an end-of-life line, which dependency-assessment raises for critical and high alerts), checks it still holds, makes the upgrade with the code changes it needs, and keeps the change, with package and alert tables derived from the lockfiles, for mason to open as one pull request. It never makes an upgrade nobody approved, and never merges.'
-version: 1.3.0
+version: 1.4.0
 metadata:
   mason-requires: '>=0.11,<2'
   mason-task: 'Run the major dependency upgrades for this project'
@@ -100,8 +100,8 @@ Take the first entry that nobody is already working on:
   -o $RUN/by-hand.json` maps a finding's id to one. Interactive, say which PR has it and ask
   whether to go ahead anyway; unattended, pass over it.
 
-Write its `finding` to `$RUN/findings/<id>.json` with a script (e.g. `python3 -c` with
-`json`), not by hand. If every entry is passed over, end the run `nothing_to_do`, naming the
+Take its `finding` out of the list: `mason dependency-finding $RUN/approved.json --id <id> -o
+$RUN/findings.json`. If every entry is passed over, end the run `nothing_to_do`, naming the
 PRs that have them.
 
 ## Step 3: Check it still holds, and read what changes
@@ -152,19 +152,24 @@ change defeated it, so the person can decide. End the run `failed`.
 
 Derive the package and alert tables exactly as `../dependency-upgrades/SKILL.md` Step 5 does
 (`mason deps-diff` and `mason alerts-closed`, with the same flags), into `$RUN/deps.json` and
-`$RUN/alerts-closed.json`, and merge them into `$RUN/change.json` with a script
-(`mason schema change`), under `dependabot` as `dependencies` and `alerts` (`mason schema
-dependabot-terms`):
+`$RUN/alerts-closed.json`. Write what only the run can say to `$RUN/change-notes.json`, a JSON
+object with these fields (`mason schema change`) and nothing else:
 
-- `run`, `findings` (the finding's id), `branch`, `head_sha` (`git rev-parse HEAD`);
+- `findings`: the finding's id;
 - `summary`: the PR's title, e.g. `Upgrade <package> from <major> to <major>`;
 - `effect`: how many alerts close, by severity, in a sentence;
 - `blast_radius`: the manifests touched, and each breaking change with what it changed in the
   project, and what it deliberately didn't;
 - `verified`, `not_verified`: each check, as Step 4 recorded it;
-- `success_signal`: `dependabot.alerts_closed`, with every alert number in `alerts-closed.json`'s `closed`
-  list as `refs`; `check_after_days`: 1;
 - `revert`: the upgrade and its code changes revert together, as one range of commits.
+
+Then build the change. The command fills in the run, the branch and the commit the PR opens at,
+the success signal (`dependabot.alerts_closed`, every alert in `closed`, checked a day after
+merging) and the derived tables under `dependabot` (`mason schema dependabot-terms`):
+
+```sh
+mason dependency-change $RUN/change-notes.json --run $RUN/run.json --repo . --deps $RUN/deps.json --alerts-closed $RUN/alerts-closed.json -o $RUN/change.json
+```
 
 If an alert of the finding isn't in `closed`, read its entry in `undecided`, or the version in
 `deps.json`, before going on.
@@ -176,7 +181,7 @@ it, without closing it, since the assessment holds other findings. Leave it out 
 assessment wasn't published as an issue.
 
 ```sh
-mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings/<id>.json \
+mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings.json \
   --issue <the assessment issue's URL> -o $RUN/body.md
 ```
 
@@ -191,7 +196,7 @@ is the run's `id` without its `-dependency-major-upgrades` suffix:
   "key": "<the key>",
   "title": "<change.summary>",
   "body": "body.md",
-  "files": ["change.json", "findings/*.json", "deps.json", "alerts-closed.json"]
+  "files": ["change.json", "findings.json", "deps.json", "alerts-closed.json"]
 }
 ```
 

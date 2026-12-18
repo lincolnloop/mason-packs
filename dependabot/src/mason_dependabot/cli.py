@@ -12,7 +12,7 @@ from typing import Any
 from artifacts import api
 from artifacts.api import PROJECT_HELP, Refused, project_dir, validate
 
-from . import assessment, deps, github, outcomes, render, report
+from . import assessment, deps, github, outcomes, render, report, upgrade
 
 
 def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | None]]:
@@ -173,6 +173,42 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
     cmd.add_argument('-o', '--output', type=Path)
 
     cmd = commands.add_parser(
+        'dependency-pip-upgrade',
+        help="move a pip package in compiled files, keeping their header's command",
+    )
+    cmd.add_argument('--repo', type=Path, default=Path('.'))
+    cmd.add_argument('--package', required=True, help='<name>==<version>')
+    cmd.add_argument(
+        '--file', action='append', default=[], dest='files', help='a compiled file to move it in'
+    )
+    cmd.add_argument(
+        'options', nargs=argparse.REMAINDER, help="after --: the project's pip-compile options"
+    )
+
+    cmd = commands.add_parser(
+        'dependency-change', help="build an upgrade PR's change from the run's notes"
+    )
+    cmd.add_argument('notes', type=Path, help=f"the run's notes: {', '.join(upgrade.WRITTEN)}")
+    cmd.add_argument('--run', type=Path, required=True, help="the run's run.json")
+    cmd.add_argument('--repo', type=Path, default=Path('.'), help='the worktree, on the branch')
+    cmd.add_argument('--deps', type=Path, required=True, help='`mason deps-diff` output')
+    cmd.add_argument('--alerts-closed', type=Path, required=True, help='`mason alerts-closed`')
+    cmd.add_argument('--unassessed', type=Path, help='`check-assessment --unassessed` output')
+    cmd.add_argument(
+        '--findings', type=Path, help='the findings the run read, split into the next two'
+    )
+    cmd.add_argument('--in-pr', type=Path, help="write the change's findings here")
+    cmd.add_argument('--others', type=Path, help='write the rest here, for --not-in-this-pr')
+    cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser(
+        'dependency-finding', help='one finding, by id, from `mason findings` output'
+    )
+    cmd.add_argument('findings', type=Path, help='`mason findings` output, or findings')
+    cmd.add_argument('--id', required=True, help="the finding's id")
+    cmd.add_argument('-o', '--output', type=Path)
+
+    cmd = commands.add_parser(
         'release-lines',
         help="whether each open alert's vulnerable copies are on an end-of-life release line",
     )
@@ -201,6 +237,9 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
         'dependency-open-prs': _open_prs,
         'dependency-tracked-work': _tracked_work,
         'dependency-pr-commits': _pr_commits,
+        'dependency-pip-upgrade': _pip_upgrade,
+        'dependency-change': _change,
+        'dependency-finding': _finding,
     }
 
 
@@ -533,6 +572,55 @@ def _pr_commits(args: argparse.Namespace) -> str:
     except (api.CollectError, ValueError, KeyError) as exc:
         raise Refused(str(exc)) from exc
     return json.dumps(found, indent=2) + '\n'
+
+
+def _pip_upgrade(args: argparse.Namespace) -> str:
+    options = args.options[1:] if args.options[:1] == ['--'] else args.options
+    try:
+        found = upgrade.pip_upgrade(args.repo, args.package, args.files, options)
+    except (upgrade.UpgradeError, ValueError) as exc:
+        raise Refused(str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise Refused(f'pip-compile is not installed: {exc}') from exc
+    return json.dumps(found, indent=2) + '\n'
+
+
+def _change(args: argparse.Namespace) -> str:
+    (record,) = api.load_artifacts(args.run, schema='run/1')
+    try:
+        branch, head = upgrade.git_head(args.repo)
+        change = upgrade.build_change(
+            upgrade.read_json(args.notes),
+            record,
+            branch,
+            head,
+            upgrade.read_json(args.deps),
+            upgrade.read_json(args.alerts_closed),
+            upgrade.read_json(args.unassessed) if args.unassessed else None,
+        )
+    except upgrade.UpgradeError as exc:
+        raise Refused(str(exc)) from exc
+    except (KeyError, TypeError) as exc:
+        raise Refused(f'a derived file is not what its command writes: {exc}') from exc
+    if args.findings or args.in_pr or args.others:
+        if not (args.findings and args.in_pr and args.others):
+            raise Refused('give --findings with both --in-pr and --others')
+        findings = api.load_artifacts(args.findings, schema='finding/2')
+        ours = [f for f in findings if f['id'] in change['findings']]
+        if missing := sorted(set(change['findings']) - {f['id'] for f in ours}):
+            raise Refused(f'{args.findings} has no finding {", ".join(missing)}')
+        rest = [f for f in findings if f['id'] not in change['findings']]
+        args.in_pr.write_text(json.dumps(ours, indent=2) + '\n', encoding='utf-8')
+        args.others.write_text(json.dumps(rest, indent=2) + '\n', encoding='utf-8')
+    return json.dumps(change, indent=2) + '\n'
+
+
+def _finding(args: argparse.Namespace) -> str:
+    try:
+        finding = upgrade.take_finding(upgrade.read_json(args.findings), args.id)
+    except upgrade.UpgradeError as exc:
+        raise Refused(str(exc)) from exc
+    return json.dumps([finding], indent=2) + '\n'
 
 
 def _release_lines(args: argparse.Namespace) -> str:

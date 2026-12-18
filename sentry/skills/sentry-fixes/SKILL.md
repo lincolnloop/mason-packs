@@ -1,7 +1,7 @@
 ---
 name: sentry-fixes
 description: 'This skill should be used when asked to "run the Sentry fixes", "fix the approved Sentry errors", "fix the Sentry finding I approved" or "ship the Sentry fix" in a project, interactively or unattended (from a scheduler or another agent). It takes the most valuable Sentry finding a person has approved (from the triage sentry-errors keeps in mason), checks it still holds, writes a test that reproduces the error, fixes the cause, and keeps the change, with a signal the retrospective checks (that the errors stop), for mason to open as one pull request that refers to the triage. It never fixes a finding nobody approved.'
-version: 1.3.0
+version: 1.4.0
 metadata:
   mason-requires: '>=0.11,<2'
   mason-task: 'Run the Sentry fixes for this project'
@@ -92,8 +92,8 @@ triage it is in (`result`), and where that triage was published (`published`). I
 there is nothing to do: end the run `nothing_to_do` (Step 6).
 
 Take the first entry whose fingerprint isn't already in an open PR:
-`mason open-findings $PROJECT -o $RUN/open.json`. Write its `finding` to
-`$RUN/findings/<id>.json` with a script (e.g. `python3 -c` with `json`), not by hand.
+`mason open-findings $PROJECT -o $RUN/open.json`. Take its `finding` out of the list:
+`mason sentry-finding $RUN/approved.json --id <id> -o $RUN/findings.json`.
 
 Read the events the triage kept for it, one per short id in its `source.refs`:
 
@@ -170,7 +170,7 @@ without closing it, since the triage holds other findings. Leave it out when the
 published as an issue.
 
 ```sh
-mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings/<id>.json \
+mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings.json \
   --issue <the triage issue's URL> -o $RUN/body.md
 ```
 
@@ -185,7 +185,7 @@ is the run's `id` without its `-sentry-fixes` suffix:
   "key": "<the key>",
   "title": "<change.summary>",
   "body": "body.md",
-  "files": ["change.json", "findings/*.json"]
+  "files": ["change.json", "findings.json"]
 }
 ```
 

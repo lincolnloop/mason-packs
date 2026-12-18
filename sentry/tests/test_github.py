@@ -58,3 +58,35 @@ class PrDiffTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FindingTests(unittest.TestCase):
+    """`sentry-finding`: the approved finding, taken from `mason findings` output in code, since a
+    session runs no script to pick it out."""
+
+    def test_takes_one(self) -> None:
+        from mason_sentry.cli import take_finding
+
+        from .fixtures import envelope
+
+        finding = {
+            **envelope('finding/2', 'sentry-errors'),
+            'id': 'sentry-twtv3-1a2',
+            'fingerprint': 'sentry/twtv3-1a2',
+            'source': {'process': 'sentry-errors', 'refs': ['TWTV3-1A2']},
+            'kind': 'investigate',
+            'title': 'A view fails on an empty slug',
+            'claim': 'The article view raises when the slug is empty.',
+            'severity': 'important',
+            'evidence': [{'ref': 'apps/views.py', 'note': 'no check', 'status': 'verified'}],
+        }
+        entries = [{'finding': {**finding, 'id': 'other'}, 'ref': 'a#1'}, {'finding': finding}]
+        self.assertEqual(take_finding(entries, 'sentry-twtv3-1a2'), finding)
+        self.assertEqual(take_finding([finding], 'sentry-twtv3-1a2'), finding)
+        for given, said in (
+            ({'finding': finding}, 'expected a JSON array'),
+            ([{'finding': {**finding, 'severity': 'loud'}}], 'not a valid finding'),
+            ([finding], 'no finding'),
+        ):
+            with self.subTest(said=said), self.assertRaisesRegex(ValueError, said):
+                take_finding(given, 'nothing' if said == 'no finding' else 'sentry-twtv3-1a2')

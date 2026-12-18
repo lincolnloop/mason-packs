@@ -31,8 +31,13 @@ why. What holds across every workflow is in mason's `docs/method.md`.
 - **Check the result of a compile, not its exit status.** A wrapper script can swallow a failed
   `pip-compile` and exit 0, leaving the source edited and the compiled file unchanged. The new
   version must be in the compiled file's diff.
-- **Move a transitive pip package without pinning it** (`--upgrade-package`). A pin added to
-  force one upgrade stays long after its reason has gone.
+- **Move a transitive pip package without pinning it** (`--upgrade-package`, through `mason
+  dependency-pip-upgrade`). A pin added to force one upgrade stays long after its reason has
+  gone. The compiled file's header names the project's own compile command, and a recompile
+  keeps it, or every upgrade PR rewrites the headers.
+- **What a run would script is a command.** An unattended session runs no interpreter or JSON
+  tool of its own, so building the change, splitting the findings and taking an approved finding
+  are the pack's commands, and the agent writes only what it alone can say.
 - **A worktree doesn't isolate docker compose.** Compose names its project, volumes and images
   from variables the developer's shell may export, and those override `.env`. A run sets its own
   names on the command line too, and checks `docker compose config` before starting anything,

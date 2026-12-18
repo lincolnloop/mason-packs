@@ -1,7 +1,7 @@
 ---
 name: dependency-upgrades
 description: 'This skill should be used when asked to "run the dependency upgrades", "do the Dependabot pass", "apply the easy security upgrades" or "ship the easy dependency fixes" in a project, interactively or unattended (from a scheduler or another agent). It reads the latest dependency assessment (written by dependency-assessment, from mason''s store), lists any alerts opened since it was made as awaiting assessment, applies the easy upgrades one commit per package on a branch, and keeps the change, whose package and alert tables are derived from the lockfiles, for mason to open as one pull request. It never merges: the PR is the hand-off to whoever does.'
-version: 3.10.0
+version: 3.11.0
 metadata:
   mason-requires: '>=0.11,<2'
   mason-task: 'Run the dependency upgrades for this project'
@@ -224,10 +224,10 @@ severe first. Each entry has the finding (`finding`) and its address (`ref`). Th
 run's work, in that order, critical first, so the most urgent are in even if the run has to stop
 early.
 
-Write each finding from `$RUN/assessed-findings.json` to `$RUN/findings/<id>.json`, with a script
-(e.g. `python3 -c` with `json`), not by hand. Those not in `$RUN/todo.json` go in the PR's "not
-in this PR" section as they are: the ones the assessment didn't call `easy`, and any `easy` one
-a person dismissed, which the report names.
+`$RUN/assessed-findings.json` holds every finding of the assessment; Step 5 splits it into this
+PR's and the rest. Those not in `$RUN/todo.json` go in the PR's "not in this PR" section as they
+are: the ones the assessment didn't call `easy`, and any `easy` one a person dismissed, which the
+report names.
 
 **Someone may already be upgrading a package by hand.** Check for open pull requests, made by
 people, that already move a package on the work list:
@@ -248,12 +248,16 @@ PR, report (Step 7), and end.
 
 - **pip, pinned in a source file:** edit the pin in the matching `pip_sources` file, then run
   `pip_compile`.
-- **pip, purely transitive:** move it without adding a pin, which would outlive its reason:
-  `pip-compile --upgrade-package '<pkg>==<version>'` (or `uv pip compile --upgrade-package`) on
-  each compiled file that has it, with the same options the project's compile command uses
-  (read its script or Makefile target), and `CUSTOM_COMPILE_COMMAND` set to the command in the
-  file's header, so the header doesn't change. Only if that can't be done, add the pin to the
-  source file, with a comment saying why.
+- **pip, purely transitive:** move it without adding a pin, which would outlive its reason,
+  with the same pip-compile options the project's compile command uses (read its script or
+  Makefile target), on every compiled file that has it, in the order the project compiles them:
+  ```sh
+  mason dependency-pip-upgrade --repo . --package '<pkg>==<version>' --file <compiled file> --file <another> -- <the project's pip-compile options>
+  ```
+  It runs `pip-compile --upgrade-package` on the `.in` file beside each, keeping each file's
+  header (the project's own compile command), and refuses unless every file ends at that
+  version; it refuses a package a source file pins, which is the case above. Only if it can't
+  move it, add the pin to the source file, with a comment saying why.
 - **pip, either way, check the result, not the exit status.** A compile wrapper can swallow a
   failure and still exit 0. `git diff -U0 -- <compiled files>` must show the package at its new
   version in every manifest it should have moved in. Then `git diff --stat` should touch only
@@ -261,8 +265,9 @@ PR, report (Step 7), and end.
 - **npm, direct:** edit `package.json` (not `npm install <pkg>@<ver>`, which rewrites the whole
   file), then run `npm install --package-lock-only` in that `npm_projects` directory.
 - **npm, transitive:** `npm update <pkg> --package-lock-only`. If the version doesn't move, the
-  package is blocked: rewrite its finding in `$RUN/findings` as `blocked` (`kind: investigate`,
-  with the parent that holds it back as evidence), leave it out of this PR, and say so in the
+  package is blocked: rewrite its finding in `$RUN/assessed-findings.json` as `blocked` (`kind:
+  investigate`, with the parent that holds it back as evidence; edit that entry, leaving the
+  rest as they are), leave it out of this PR, and say so in the
   report. The next assessment will find the same; `dependency-assessment` Step 3 describes the
   classification.
 - Commit as `Upgrade <package> to <version>`. One bump can move another flagged package for
@@ -319,21 +324,28 @@ mason deps-diff --repo . --base origin/<main_branch> --head HEAD <flags> -o $RUN
 mason alerts-closed --repo . --base origin/<main_branch> --head HEAD --alerts $RUN/alerts.json <flags> -o $RUN/alerts-closed.json
 ```
 
-Write `$RUN/change.json` (see `mason schema change`). **Merge the derived files in with a
-script** (e.g. `python3 -c` with `json`), rather than copying their contents by hand, under
-`dependabot` (`mason schema dependabot-terms`): `deps.json` as `dependencies`,
-`alerts-closed.json` as `alerts`, and `$RUN/unassessed.json`, when it lists any, as
-`unassessed`.
+Write what only the run can say to `$RUN/change-notes.json`, a JSON object with these fields
+(`mason schema change` says what each means), and nothing else:
 
-- `run`: the run's `id`, from `$RUN/run.json`.
-- `head_sha`: `git rev-parse HEAD`, the commit the PR is opened at. A retrospective compares it
-  with the merged head to see whether anyone changed the PR first.
-- `findings`: the ids of the `dependabot.upgrade` findings.
-- `success_signal`: `dependabot.alerts_closed`, with every alert number in `alerts-closed.json`'s `closed`
-  list as `refs`. `check_after_days`: 1.
+- `findings`: the ids of the `dependabot.upgrade` findings this PR addresses.
+- `summary`: the PR's title.
 - `effect`: how many alerts close, by severity, in a sentence.
 - `blast_radius`: the manifests touched, and which are dev-only.
+- `verified`, `not_verified`: each check, as Step 4 recorded it.
 - `revert`: each package is its own commit and can be reverted alone.
+
+Then build the change from it. The command fills in the rest: the run, the branch and the
+commit the PR opens at (a retrospective compares it with the merged head), the success signal
+(`dependabot.alerts_closed`, every alert in `closed`, checked a day after merging), and the
+derived files under `dependabot` (`mason schema dependabot-terms`). It also splits the findings
+into this PR's and the rest:
+
+```sh
+mason dependency-change $RUN/change-notes.json --run $RUN/run.json --repo . --deps $RUN/deps.json --alerts-closed $RUN/alerts-closed.json --unassessed $RUN/unassessed.json --findings $RUN/assessed-findings.json --in-pr $RUN/findings.json --others $RUN/not-in-this-pr.json -o $RUN/change.json
+```
+
+Leave out `--unassessed` when `$RUN/unassessed.json` lists none. It refuses a change that closes
+no alert, or names a finding the assessment doesn't have.
 
 If an alert you expected to close isn't in `closed`, read its entry in `undecided`, or the
 version in `deps.json`, before going on. The tables must match what GitHub will report once the
@@ -342,8 +354,8 @@ PR merges.
 ## Step 6: Keep the change, and open the pull request
 
 ```sh
-mason render-change $RUN/change.json --run $RUN/run.json --findings <dependency findings> \
-  --not-in-this-pr <every other finding> -o $RUN/body.md
+mason render-change $RUN/change.json --run $RUN/run.json --findings $RUN/findings.json \
+  --not-in-this-pr $RUN/not-in-this-pr.json -o $RUN/body.md
 ```
 
 Don't push: mason pushes the branch, as the project's identity, when it opens the pull request.
@@ -357,7 +369,7 @@ is the run's `id` without its `-dependency-upgrades` suffix:
   "key": "<the key>",
   "title": "<change.summary>",
   "body": "body.md",
-  "files": ["change.json", "findings/*.json", "deps.json", "alerts-closed.json", "unassessed.json"]
+  "files": ["change.json", "findings.json", "not-in-this-pr.json", "deps.json", "alerts-closed.json", "unassessed.json"]
 }
 ```
 

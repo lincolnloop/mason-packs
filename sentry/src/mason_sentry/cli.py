@@ -84,6 +84,13 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
     cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
     cmd.add_argument('-o', '--output', type=Path)
 
+    cmd = commands.add_parser(
+        'sentry-finding', help='one finding, by id, from `mason findings` output'
+    )
+    cmd.add_argument('findings', type=Path, help='`mason findings` output, or findings')
+    cmd.add_argument('--id', required=True, help="the finding's id")
+    cmd.add_argument('-o', '--output', type=Path)
+
     cmd = commands.add_parser('sentry-pr-diff', help="what one of mason's fixes changed")
     cmd.add_argument('project', type=project_dir, help=PROJECT_HELP)
     cmd.add_argument('pr', type=int, help="the fix's pull request")
@@ -97,6 +104,7 @@ def register(commands: Any) -> dict[str, Callable[[argparse.Namespace], str | No
         'render-investigation': _render_investigation,
         'sentry-open-prs': _open_prs,
         'sentry-pr-diff': _pr_diff,
+        'sentry-finding': _finding,
     }
 
 
@@ -116,6 +124,32 @@ def _open_prs(args: argparse.Namespace) -> str:
     except (api.CollectError, ValueError, KeyError) as exc:
         raise Refused(str(exc)) from exc
     return json.dumps(found, indent=2) + '\n'
+
+
+def _finding(args: argparse.Namespace) -> str:
+    try:
+        entries = json.loads(api.read_input(args.findings))
+    except json.JSONDecodeError as exc:
+        raise Refused(f'{args.findings}: not valid JSON: {exc}') from exc
+    try:
+        return json.dumps([take_finding(entries, args.id)], indent=2) + '\n'
+    except ValueError as exc:
+        raise Refused(str(exc)) from exc
+
+
+def take_finding(entries: Any, finding_id: str) -> dict[str, Any]:
+    """One finding, by id, from `mason findings` output (entries with the finding and its
+    address) or an array of findings: a session runs no script to pick it out. ValueError when it
+    isn't there or isn't a valid finding."""
+    if not isinstance(entries, list):
+        raise ValueError('expected a JSON array: `mason findings` output or findings')
+    for entry in entries:
+        finding = entry.get('finding', entry) if isinstance(entry, dict) else None
+        if isinstance(finding, dict) and finding.get('id') == finding_id:
+            if errors := validate(finding):
+                raise ValueError(f'{finding_id} is not a valid finding: {errors[0]}')
+            return finding
+    raise ValueError(f'no finding {finding_id}')
 
 
 def _pr_diff(args: argparse.Namespace) -> str:
